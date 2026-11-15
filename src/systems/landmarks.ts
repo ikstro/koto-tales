@@ -47,6 +47,7 @@ interface Lighthouse {
   power: PowerSite;
   cells: [number, number, number][];
   shown: boolean;
+  wasOn?: boolean;
 }
 
 interface Bridge {
@@ -57,6 +58,7 @@ interface Bridge {
 }
 
 const towers = new Map<string, Lighthouse>();
+export const lighthousePowered = (id: string): boolean => towers.get(id)?.power.view.on ?? false;
 const bridges = new Map<string, Bridge>();
 const reservedIds = new Set<string>();
 /** Lighthouse regions already worked out (`rx,rz`). */
@@ -286,10 +288,14 @@ export function updateLandmarks(ctx: Ctx, dt: number): void {
     const v = t.power.view;
     t.model.update(dt, { lit: v.on, low: v.low, night });
     t.boat?.update(dt);
+    const switchedOn = v.on && t.wasOn === false;
+    t.wasOn = v.on;
     // before the heroes wake (the title) the towers only stand there
     if (!ctx.playing || !ctx.player) continue;
     const p = ctx.player.pos;
     if (v.on && !ctx.save.lit.includes(t.site.id)) firstLight(ctx, t);
+    // Discovery precedes reconnection: a replay may finish and resume an ordinary light step.
+    if (switchedOn) events.emit('lighthouse:powered', { id: t.site.id });
     if (!v.on && !ctx.save.said.includes('lighthouse_seen') && Math.hypot(t.site.x + 1.5 - p.x, t.site.z + 1.5 - p.z) < SEEN_AT) {
       ctx.save.said.push('lighthouse_seen');
       voice.say('lighthouse_seen', { priority: 6 });

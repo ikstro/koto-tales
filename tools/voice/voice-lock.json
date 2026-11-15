@@ -1038,5 +1038,9 @@
   "city_confirm": "35807935d419",
   "city_invite": "63e93ba948c9",
   "new_city": "270e84e78b45",
-  "city_wait": "4feffccd2a70"
+  "city_wait": "4feffccd2a70",
+  "tale_replay_hold": "f55a22030474",
+  "tale_replay_done": "5a54a34a6e7e",
+  "tale_replay_light": "aeb5a3f44ada",
+  "new_tale_replay": "7732916dee2f"
 }

@@ -2,12 +2,65 @@ import { describe, expect, it } from 'vitest';
 import { SPRITES } from '../ui/hudSprites';
 import { BUILDINGS, type BuildingId } from './buildings';
 import { LINES } from './lines';
-import { entryOf, freshTales, nextTale, PROLOGUE, TALE_ITEMS, TALES, talesLeft, thanksOf, type TalesSave } from './tales';
+import { beginReplay, endReplay, entryOf, freshTales, nextTale, normalTales, PROLOGUE, TALE_ITEMS, TALES, talesLeft, thanksOf, type TalesSave } from './tales';
 
 const none = () => false;
 const all = () => true;
 const only = (...ids: BuildingId[]) => (b: BuildingId) => ids.includes(b);
 const save = (s: Partial<TalesSave>): TalesSave => ({ ...freshTales(), ...s });
+
+describe('replaying completed tales', () => {
+  for (const t of TALES) it(`${t.id}: starts at the beginning and preserves every completed page`, () => {
+    const s = save({ done: TALES.map((t) => t.id), after: 12 });
+    const done = [...s.done];
+    expect(beginReplay(s, t.id)).toBe(true);
+    expect(s).toMatchObject({ cur: t.id, step: 0, got: 0, after: 12 });
+    expect(s.done).toEqual(done);
+    expect(nextTale(s, all, 50, true)).toBeNull();
+    expect(endReplay(s)).toBe(true);
+    expect(s).toMatchObject({ cur: null, replay: null, after: 12 });
+    expect(s.done).toEqual(done);
+  });
+
+  it('refuses unfinished and unknown pages without changing any progress', () => {
+    const s = save({ cur: 'fish', step: 1, done: ['dog'] });
+    const before = structuredClone(s);
+    expect(beginReplay(s, 'fish')).toBe(false);
+    expect(beginReplay(s, 'missing')).toBe(false);
+    expect(s).toEqual(before);
+  });
+
+  it('keeps one suspended cursor when restarting or changing replays, including after reload', () => {
+    const s = save({ cur: 'yarn', step: 0, got: 2, done: ['fish', 'dog'], after: 17 });
+    const before = structuredClone(s);
+    beginReplay(s, 'fish');
+    s.step = 1;
+    beginReplay(s, 'fish');
+    expect(s.step).toBe(0);
+    beginReplay(s, 'dog');
+    const loaded = normalTales(JSON.parse(JSON.stringify(s)));
+    expect(loaded.cur).toBe('dog');
+    endReplay(loaded);
+    expect(loaded).toEqual(before);
+  });
+
+  it('preserves the waiting period when there was no active story', () => {
+    const s = save({ done: ['fish'], after: 9 });
+    beginReplay(s, 'fish');
+    endReplay(s);
+    expect(nextTale(s, all, 8, true)).toBeNull();
+    expect(nextTale(s, all, 9, true)).not.toBeNull();
+    expect(endReplay(s)).toBe(false);
+  });
+
+  it('restores only cursor fields from a saved replay, never extra achievement data', () => {
+    const s = normalTales({ ...freshTales(), cur: 'fish', done: ['fish'], replay: { cur: 'yarn', step: 0, got: 2, after: 3, done: [] } });
+    endReplay(s);
+    expect(s.done).toEqual(['fish']);
+    expect(s.cur).toBe('yarn');
+    expect(normalTales({ ...s, replay: {} }).replay).toBeNull();
+  });
+});
 
 describe('tale cards', () => {
   it('ids are unique and the prologue comes first', () => {

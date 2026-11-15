@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as updates from './whatsNew';
 import { freshSave } from '../systems/save';
 import { contentsOf, plural, wayFrom, type Places, type Row, type Section } from './contents';
 import { BUILDINGS, KIT_ORDER } from './buildings';
@@ -21,11 +22,15 @@ const row = (s: Section[], key: string): Row => {
 
 describe('contents: everything in the game, for the parents', () => {
   it('explains the fire-wind prerequisite and constant presence, ignoring the obsolete walking countdown',()=> {
+    // Exercise the wind release explicitly even after it leaves the two latest updates.
+    const releases = vi.spyOn(updates, 'latestReleases').mockReturnValue([updates.RELEASES.find((r) => r.id === 7)!]);
     const save=freshSave();
+    try {
     expect(row(contentsOf(save,PLACES),'new-tornado_roam').status).toContain('спочатку заверши казку про рибку');
     save.tales.done.push('fish');save.wind.fireIn=12.5;
     expect(row(contentsOf(save,PLACES),'new-tornado_roam').status).toContain('постійно гуляє');
     expect(row(contentsOf(save,PLACES),'new-tornado_roam').status).not.toContain('13 с');
+    } finally { releases.mockRestore(); }
   });
   it('Ukrainian plurals after a number', () => {
     const w = ['рибку', 'рибки', 'рибок'] as const;
@@ -75,12 +80,22 @@ describe('contents: everything in the game, for the parents', () => {
 
   it('a tale under way, one done (its retelling), one waiting for a building', () => {
     const save = freshSave();
-    save.tales = { cur: 'treasure', step: 1, got: 0, done: ['fish'], after: 0 };
+    save.tales = { ...save.tales, cur: 'treasure', step: 1, got: 0, done: ['fish'], after: 0 };
     const s = contentsOf(save, PLACES);
     expect(row(s, 't-fish').state).toBe('have');
     expect(row(s, 't-treasure').status).toBe('Зараз: крок 2 з 2 — знайди скриню');
     expect(row(s, 't-light').status).toMatch(/^Чекає: потрібна будівля «Вітряк» або/);
     expect(row(s, 't-treasure').line).toBe('tale_treasure_open');
+  });
+
+  it('shows replay progress while the original story waits, keeping the completed page', () => {
+    const save = freshSave();
+    save.tales = { ...save.tales, cur: 'fish', step: 2, done: ['fish'], replay: { cur: 'treasure', step: 1, got: 0, after: 3 } };
+    const s = contentsOf(save, PLACES);
+    expect(row(s, 't-fish').state).toBe('now');
+    expect(row(s, 't-fish').status).toMatch(/^Повтор: крок 3 з 4/);
+    expect(row(s, 't-fish').line).toBe('tale_fish_retell');
+    expect(row(s, 't-treasure').status).toBe('Чекає завершення повтору: крок 2 з 2');
   });
 
   it('both giants are always listed, each with its own wins', () => {
@@ -119,15 +134,15 @@ describe('contents: what is new', () => {
   it('lists the latest updates newest first; a new game has seen them all', () => {
     const s = contentsOf(freshSave(), PLACES)[0];
     expect(s.id).toBe('new');
-    expect(s.rows[0].key).toBe('new-city');
-    expect(s.rows.at(-1)!.key).toBe('new-tornado_roam');
+    expect(s.rows[0].key).toBe('new-tale_replay');
+    expect(s.rows.at(-1)!.key).toBe('new-city');
     expect(s.rows.every((r) => r.state === 'have' && r.line && r.status.startsWith('Оновлення'))).toBe(true);
   });
   it('an old save: what it has not seen yet is under way', () => {
     const s = contentsOf({ ...freshSave(), whatsNew: 3 }, PLACES)[0];
     expect(row([s], 'new-city').state).toBe('now');
     expect(row([s], 'new-city').status).toMatch(/^Оновлення 8 · ще не дивилися/);
-    expect(row([s], 'new-tornado_roam').state).toBe('now');
+    expect(row([s], 'new-tale_replay').state).toBe('now');
   });
 });
 

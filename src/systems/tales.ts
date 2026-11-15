@@ -6,7 +6,7 @@ import { createPlane, createTaleThing, type PlaneModel, type TaleThing } from '.
 import type { LineId } from '../content/lines';
 import { starterProducts } from './cooking';
 import { SPAWN } from '../content/monsters';
-import { entryOf, nextTale, PROLOGUE, stepGoal, taleById, TALE_ITEMS, TALES, thanksOf, type TaleCard, type TaleItem, type TalePlace, type TaleStep } from '../content/tales';
+import { beginReplay, endReplay, entryOf, nextTale, PROLOGUE, stepGoal, taleById, TALE_ITEMS, TALES, thanksOf, type TaleCard, type TaleItem, type TalePlace, type TaleStep } from '../content/tales';
 import { RACE_CARDS } from '../content/villages';
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
@@ -23,6 +23,8 @@ import { HOSTS } from '../content/babusia';
 import { babusiaCentre, babusiaReady, giveGifts } from './babusia';
 import { giveCompanion } from './companions';
 import { spawnAt } from './monsters';
+import { lighthousePowered } from './landmarks';
+import { writeSave } from './save';
 import { giveCoins, musicNear, offerBubble, runWave, spotAround, type Wave, type WaveRule } from './tasks';
 
 /**
@@ -113,11 +115,14 @@ let idle = 0;
 let lastLit = -1;
 let checkT = 0;
 let dreamT = 0;
+/** Invalidates delayed dreams/reminders when the player changes stories. */
+let revision = 0;
 const tmp = new THREE.Vector3();
 
 const has = (ctx: Ctx) => (b: Parameters<typeof owned>[1]) => owned(ctx, b) > 0;
 const tale = (ctx: Ctx) => taleById(ctx.save.tales.cur);
 const stepOf = (ctx: Ctx): TaleStep | null => tale(ctx)?.steps[ctx.save.tales.step] ?? null;
+const askOf = (ctx: Ctx, step: TaleStep): LineId => ctx.save.tales.replay && step.kind === 'light' ? 'tale_replay_light' : step.ask;
 
 /** Says the lines in turn, each after the one before has ended. */
 function tell(...ids: LineId[]): void {
@@ -128,6 +133,7 @@ function tell(...ids: LineId[]): void {
 /** The tale's asks not said yet are dropped: a step done needs no asking. */
 function dropAsks(t: TaleCard): void {
   for (const st of t.steps) for (let i = queue.indexOf(st.ask); i >= 0; i = queue.indexOf(st.ask)) queue.splice(i, 1);
+  for (let i = queue.indexOf('tale_replay_light'); i >= 0; i = queue.indexOf('tale_replay_light')) queue.splice(i, 1);
 }
 
 function pumpLines(dt: number): void {
@@ -152,12 +158,15 @@ function darkLighthouse(ctx: Ctx): LighthouseSite | null {
   const lit = new Set(ctx.save.lit);
   let best: LighthouseSite | null = null;
   let bd = Infinity;
+  let fallback: LighthouseSite | null = null;
+  let fd = Infinity;
   for (const l of ctx.world.lighthousesNear?.(p.x, p.z, 260) ?? []) {
-    if (lit.has(l.id)) continue;
     const d = Math.hypot(l.x - p.x, l.z - p.z);
+    if (d < fd) { fallback = l; fd = d; }
+    if (ctx.save.tales.replay ? lighthousePowered(l.id) : lit.has(l.id)) continue;
     if (d < bd) (best = l), (bd = d);
   }
-  return best;
+  return best ?? (ctx.save.tales.replay ? fallback : null);
 }
 
 function placeOf(ctx: Ctx, at: TalePlace): THREE.Vector3 {
@@ -217,7 +226,42 @@ function clearRun(ctx: Ctx): void {
   }
   setMapMarker('tale:thief', null);
   setMapMarker('tale:goal', null);
+  // A suspended thief/wave leaves quietly, without loot or defeat credit.
+  const actors = new Set(run.wave.wave);
+  if (run.thief) actors.add(run.thief);
+  for (const m of actors) {
+    m.alive = false;
+    m.defeatCredited = false;
+    if (m.model.root.parent) {
+      ctx.scene.remove(m.model.root);
+      m.model.dispose();
+    }
+  }
+  ctx.monsters = ctx.monsters.filter((m) => !actors.has(m));
   run = null;
+}
+
+/** Clears only the tale's temporary scene, never buildings, inventory or achievements. */
+function interrupt(ctx: Ctx): void {
+  revision++;
+  clearRun(ctx);
+  if (plane) ctx.scene.remove(plane.model.root);
+  plane = null;
+  for (const l of leaving) ctx.scene.remove(l.model.root);
+  leaving.length = 0;
+  queue.length = 0;
+  holdT = dreamT = checkT = 0;
+  ctx.hud.suggestKit(false);
+}
+
+/** Album action: completed tales only. Keep the original cursor even when replacing a replay. */
+export function replayTale(ctx: Ctx, id: string): boolean {
+  if (!beginReplay(ctx.save.tales, id)) return false;
+  interrupt(ctx);
+  const t = taleById(id)!;
+  begin(ctx, t, 'wake');
+  writeSave(ctx.save);
+  return true;
 }
 
 function makeRun(ctx: Ctx, step: TaleStep, key: string): Run {
@@ -267,7 +311,7 @@ function begin(ctx: Ctx, t: TaleCard, how: 'wake' | 'dream' | 'letter'): void {
   s.got = 0;
   const lines: LineId[] = how === 'letter' ? [t.from === 'babusia' ? 'tale_stork' : 'tale_letter'] : [];
   if (t.lyosha) lines.push('tale_lyosha');
-  tell(...lines, t.open, t.steps[0].ask);
+  tell(...lines, t.open, askOf(ctx, t.steps[0]));
   if (how === 'dream') dreamT = DREAM_BUBBLE;
   // the prologue's tent step teaches the kit box: the old 90-second tip is not needed
   if (t.id === PROLOGUE && !ctx.save.said.includes('tip_build')) ctx.save.said.push('tip_build');
@@ -290,12 +334,26 @@ function stepDone(ctx: Ctx, at?: THREE.Vector3): void {
   }
   sfx.play('sticker', { pitch: 1.2 });
   ctx.effects.ring(ctx.player.pos, 0xffd23a, 1.6);
-  tell(t.steps[s.step].ask);
+  tell(askOf(ctx, t.steps[s.step]));
   syncRun(ctx);
 }
 
 function complete(ctx: Ctx, t: TaleCard, at?: THREE.Vector3): void {
   const s = ctx.save.tales;
+  if (s.replay) {
+    interrupt(ctx);
+    giveCoins(ctx, Math.min(5, t.coins), at ?? ctx.player.pos);
+    sfx.play('sticker');
+    ctx.effects.ring(ctx.player.pos, 0xffd23a, 2.4);
+    for (const h of ctx.heroes.values()) h.model.play('cheer');
+    endReplay(s);
+    tell('tale_replay_done');
+    const resumed = stepOf(ctx);
+    if (resumed) tell(resumed.ask);
+    syncRun(ctx);
+    writeSave(ctx.save);
+    return;
+  }
   s.cur = null;
   s.step = 0;
   s.got = 0;
@@ -327,16 +385,12 @@ function complete(ctx: Ctx, t: TaleCard, at?: THREE.Vector3): void {
 function retarget(ctx: Ctx, from: [number, number] | null): void {
   const step = stepOf(ctx);
   if (!step || step.at !== 'babusia') return;
-  if (step.kind === 'place' && from) {
+  if (step.kind === 'place' && from && !ctx.save.tales.replay) {
     const [fx, fz] = from;
     if (ctx.save.placed.some((b) => b.id === step.building && Math.hypot(b.x + 0.5 - fx, b.z + 0.5 - fz) < PLACE_AT)) {
       stepDone(ctx);
       return;
     }
-  }
-  if (run?.thief) {
-    run.thief.alive = false;
-    run.thief = null;
   }
   setMapMarker('tale:thief', null);
   clearRun(ctx);
@@ -417,7 +471,7 @@ function updateStep(ctx: Ctx, r: Run, step: TaleStep, dt: number): number {
       if (r.checkT > 0) return 0;
       r.checkT = 0.5;
       const at = step.at === 'here' ? p : r.target;
-      if (ctx.save.placed.some((b) => b.id === step.building && Math.hypot(b.x + 0.5 - at.x, b.z + 0.5 - at.z) < PLACE_AT)) stepDone(ctx);
+      if (!s.replay && ctx.save.placed.some((b) => b.id === step.building && Math.hypot(b.x + 0.5 - at.x, b.z + 0.5 - at.z) < PLACE_AT)) stepDone(ctx);
       // the box keeps calling now and then while nothing is being placed
       else if (idle > 20 && !selectedBuilding()) {
         ctx.hud.suggestKit(true);
@@ -563,14 +617,14 @@ export function taleReminder(ctx: Ctx): LineId | null {
   const step = stepOf(ctx);
   if (!step || idle < REMIND_AFTER || queue.length) return null;
   idle = 0;
-  return step.ask;
+  return askOf(ctx, step);
 }
 
 /** The step's ask, once more (a tap on the tale piece, or on the one who asked). False: no step is under way. */
 export function sayAsk(ctx: Ctx): boolean {
   const step = stepOf(ctx);
   if (!step) return false;
-  voice.say(step.ask, { priority: 7, interrupt: true });
+  voice.say(askOf(ctx, step), { priority: 7, interrupt: true });
   idle = 0;
   return true;
 }
@@ -579,6 +633,7 @@ export function initTales(ctx: Ctx): void {
   const s = ctx.save.tales;
   const forced = ctx.params.tale && taleById(ctx.params.tale);
   ctx.hud.onTaleTap = () => sayAsk(ctx);
+  ctx.album.onReplay = (id) => replayTale(ctx, id);
   events.on('cook:done', () => {
     if (stepOf(ctx)?.kind === 'cook') stepDone(ctx);
   });
@@ -586,7 +641,8 @@ export function initTales(ctx: Ctx): void {
     if (stepOf(ctx)?.kind === 'sleep') stepDone(ctx);
     // Пупся's dream comes as the party wakes
     const t = nextTale(s, has(ctx), ctx.save.day, true, ctx.save.babusia.host);
-    if (t && entryOf(t) === 'dream') setTimeout(() => !s.cur && begin(ctx, t, 'dream'), 1500);
+    const rev = revision;
+    if (t && entryOf(t) === 'dream') setTimeout(() => rev === revision && !s.cur && begin(ctx, t, 'dream'), 1500);
   });
   events.on('building:placed', ({ id }) => {
     const step = stepOf(ctx);
@@ -594,25 +650,31 @@ export function initTales(ctx: Ctx): void {
   });
   events.on('babusia:moved', ({ from }) => retarget(ctx, from));
   events.on('lighthouse:lit', () => {
-    if (stepOf(ctx)?.kind === 'light') stepDone(ctx);
+    if (!s.replay && stepOf(ctx)?.kind === 'light') stepDone(ctx);
+  });
+  events.on('lighthouse:powered', () => {
+    if (s.replay && stepOf(ctx)?.kind === 'light') stepDone(ctx);
   });
   events.on('time:phase', ({ phase }) => {
     // the next tale is a dream: Пупся asks to go to bed
     const t = phase === 'evening' ? nextTale(s, has(ctx), ctx.save.day + 1, true, ctx.save.babusia.host) : null;
-    if (t && entryOf(t) === 'dream') setTimeout(() => tell('tale_sleepy'), 6000);
+    const rev = revision;
+    if (t && entryOf(t) === 'dream') setTimeout(() => { if (rev === revision && !s.cur) tell('tale_sleepy'); }, 6000);
   });
   // ?tale=<id> (test only): that tale begins at once
-  if (forced) begin(ctx, forced, entryOf(forced));
+  if (forced) { if (!replayTale(ctx, forced.id)) begin(ctx, forced, entryOf(forced)); }
   // For automated checks.
   (window as unknown as { __kotoTales: object }).__kotoTales = {
     get state() {
-      return { ...s, done: [...s.done], run: run?.key ?? null, idle: Math.round(idle), lit: lastLit, plane: plane ? { landed: plane.landed, pos: plane.pos.toArray() } : null, queue: [...queue] };
+      return { ...s, done: [...s.done], run: run?.key ?? null, revision, actors: (run?.wave.wave.size ?? 0) + (run?.thief ? 1 : 0), idle: Math.round(idle), lit: lastLit, plane: plane ? { landed: plane.landed, pos: plane.pos.toArray() } : null, queue: [...queue] };
     },
     /** Begins a tale at once (as a letter for a friend's, as a dream for Пупся's). */
     start: (id: string) => {
       const t = taleById(id);
-      if (t) begin(ctx, t, entryOf(t));
+      if (t) { if (!replayTale(ctx, id)) { interrupt(ctx); begin(ctx, t, entryOf(t)); } }
     },
+    replay: (id: string) => replayTale(ctx, id),
+    album: () => { ctx.hud.onPause?.(true); ctx.album.open(ctx.save); },
     /** Finishes the step under way. */
     finishStep: () => stepDone(ctx),
     /** The thief beaten at once. */

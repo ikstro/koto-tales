@@ -1043,5 +1043,9 @@
   "city_confirm": {"speaker": "pupsia", "text": "Тут обмін і покупки. Обери картинку й підтвердь."},
   "city_invite": {"speaker": "pupsia", "text": "Вітаємо в нашому містечку!"},
   "new_city": {"speaker": "pupsia", "text": "Будуймо містечко біля дому! Годуй сусідів і проведи воду."},
-  "city_wait": {"speaker": "pupsia", "text": "Тут поки що бракує місця або вільного проходу."}
+  "city_wait": {"speaker": "pupsia", "text": "Тут поки що бракує місця або вільного проходу."},
+  "tale_replay_hold": {"speaker": "pupsia", "text": "Хочеш пройти казку ще раз? Потримай стрілочку."},
+  "tale_replay_done": {"speaker": "pupsia", "text": "Мур! Ми знову пройшли казку! Ось монетки."},
+  "tale_replay_light": {"speaker": "pupsia", "text": "Під'єднай маяк знову. Можна прибрати й повернути дріт."},
+  "new_tale_replay": {"speaker": "pupsia", "text": "Казки можна пройти знову! Обери сторінку в альбомі й потримай стрілочку."}
 }

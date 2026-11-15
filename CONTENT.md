@@ -140,6 +140,7 @@ into the box); `weather` (the weather she makes) and `after` (a word from someon
 its hand (`IN_HAND`, `src/systems/tales.ts`).
 `wind: 'blue' | 'fire'` brings a wind into a tale, and restores it on resume (fire still respects safe areas).
 The first blue-wind tale, `wind_friend`, follows `dog`: gather three shells → music → the reusable whistle.
+Completed tales can be replayed through the album without removing their ids from `done`. `TalesSave.replay` holds the suspended ordinary cursor; `beginReplay`/`endReplay` preserve it across replay switches and reloads. Replay rewards are up to five coins only; first-completion gifts and events are not repeated. Replay `place` steps require a new placement, and `light` listens for a new off-to-on power transition rather than first-ever discovery.
 Бабуся's tales: no family details, no surnames, nothing bad happens to either hostess (DESIGN.md «Бабуся», «Оля»). Both say
 «котики». Food is what grandmothers cook, never cakes.
 

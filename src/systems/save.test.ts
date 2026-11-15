@@ -9,6 +9,19 @@ import { freshChess } from '../content/chess';
 import { SAVE_VERSION, freshSave, migrate, reconcileTerrain, restartSave } from './save';
 
 describe('save', () => {
+  it('adds replay to v29 while preserving an active tale, town and possessions', () => {
+    const old = { ...freshSave(), v: 29, coins: 71, inv: { apple: 4 }, tales: { cur: 'yarn', step: 0, got: 3, done: ['fish', 'dog'], after: 4 } };
+    const s = migrate(JSON.parse(JSON.stringify(old)));
+    expect(s.v).toBe(SAVE_VERSION);
+    expect(s.tales).toEqual({ ...old.tales, replay: null });
+    expect(s.city).toEqual(old.city);
+    expect(s.coins).toBe(71);
+    expect(s.inv).toEqual(old.inv);
+    s.tales.replay = { cur: 'yarn', step: 0, got: 3, after: 4 };
+    s.tales.cur = 'fish';
+    s.tales.step = 1;
+    expect(migrate(JSON.parse(JSON.stringify(s))).tales).toEqual(s.tales);
+  });
   it('adds the daily wind-gift guard to v23 without losing inventory or progress', () => {
     const s=migrate({ ...freshSave(), v:23, wind:undefined, coins:42, inv:{apple:3}, tales:{...freshSave().tales,done:['fish','dog']} });
     expect(s.v).toBe(SAVE_VERSION);
@@ -156,7 +169,7 @@ describe('save', () => {
     delete v11.tales;
     const s = migrate(v11);
     expect(s.v).toBe(SAVE_VERSION);
-    expect(s.tales).toEqual({ cur: null, step: 0, got: 0, done: ['fish'], after: 0 });
+    expect(s.tales).toEqual({ cur: null, step: 0, got: 0, done: ['fish'], after: 0, replay: null });
     expect(freshSave().tales.done).toEqual([]);
   });
 

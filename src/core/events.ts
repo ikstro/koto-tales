@@ -37,6 +37,8 @@ export interface GameEvents {
   /** The kit box gave its reward for a task done (content/progress.ts). */
   'kit:reward': { id: string };
   'lighthouse:lit': { id: string };
+  /** Every off → on transition, including a previously discovered lighthouse. */
+  'lighthouse:powered': { id: string };
   'music:song': { song: number };
   /** The party was carried somewhere at once (a portal): the camera jumps after them. */
   'hero:teleport': Record<string, never>;

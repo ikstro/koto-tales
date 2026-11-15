@@ -20,7 +20,7 @@ import { LINES } from './lines';
 import { MONSTERS } from './monsters';
 import { PRESENTS } from './babusia';
 import { ENDLESS, REWARDS } from './progress';
-import { TALES } from './tales';
+import { REPLAY_LINES, TALES } from './tales';
 import { RACE_CARDS } from './villages';
 
 /**
@@ -94,6 +94,7 @@ const card = (name: string) => {
 };
 
 for (const id of CITY_LINES) card(`town line ${id}`).line(id);
+for (const id of REPLAY_LINES) card(`tale replay line ${id}`).line(id);
 
 // ─── heroes (three, hard-coded for now) ───
 for (const h of Object.values(HEROES)) card(`hero ${h.id}`).parts(h.model, false).line(h.lines.go).line(h.lines.hi).line(h.lines.bolt).line(h.lines.yay);

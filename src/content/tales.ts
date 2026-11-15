@@ -683,9 +683,43 @@ export interface TalesSave {
   done: string[];
   /** The next tale comes on this day (save.day) or later. */
   after: number;
+  /** A replay keeps the ordinary story's cursor here; completed pages never close. */
+  replay: TaleCursor | null;
 }
 
-export const freshTales = (): TalesSave => ({ cur: null, step: 0, got: 0, done: [], after: 0 });
+export type TaleCursor = Pick<TalesSave, 'cur' | 'step' | 'got' | 'after'>;
+export const REPLAY_LINES = ['tale_replay_hold', 'tale_replay_done', 'tale_replay_light', 'new_tale_replay'] as const satisfies readonly LineId[];
+
+export const freshTales = (): TalesSave => ({ cur: null, step: 0, got: 0, done: [], after: 0, replay: null });
+
+/** Older saves acquire the replay slot without changing their story or achievements. */
+export function normalTales(value: unknown): TalesSave {
+  const s = { ...freshTales(), ...(value && typeof value === 'object' ? value : {}) } as TalesSave;
+  const r = s.replay;
+  s.replay = r && typeof r === 'object' && (r.cur === null || !!taleById(r.cur)) &&
+    Number.isInteger(r.step) && r.step >= 0 && Number.isFinite(r.got) && r.got >= 0 && Number.isFinite(r.after)
+    ? { cur: r.cur, step: r.step, got: r.got, after: r.after } : null;
+  return s;
+}
+
+/** Only completed tales can be replayed. Changing replays never nests the suspended story. */
+export function beginReplay(s: TalesSave, id: string): boolean {
+  if (!s.done.includes(id) || !taleById(id)) return false;
+  s.replay ??= { cur: s.cur, step: s.step, got: s.got, after: s.after };
+  s.cur = id;
+  s.step = 0;
+  s.got = 0;
+  return true;
+}
+
+/** Returns to exactly the ordinary cursor, including its next-letter day. */
+export function endReplay(s: TalesSave): boolean {
+  if (!s.replay) return false;
+  const { cur, step, got, after } = s.replay;
+  Object.assign(s, { cur, step, got, after });
+  s.replay = null;
+  return true;
+}
 
 /**
  * The tales still to come, in the order they come: Льоша's first, then the book's order. One

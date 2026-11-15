@@ -391,13 +391,16 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     const steps = t.steps.map(taleStep).join(' → ');
     let state: RowState = 'later';
     let status: string;
-    if (isDone) {
-      state = 'have';
-      status = 'Прочитано — сторінка в книзі казок';
-    } else if (isCur) {
+    if (isCur) {
       state = 'now';
       const s = t.steps[save.tales.step];
-      status = `Зараз: крок ${save.tales.step + 1} з ${t.steps.length}${s ? ` — ${taleStep(s)}` : ''}`;
+      status = `${save.tales.replay ? 'Повтор' : 'Зараз'}: крок ${save.tales.step + 1} з ${t.steps.length}${s ? ` — ${taleStep(s)}` : ''}`;
+    } else if (isDone) {
+      state = 'have';
+      status = 'Прочитано — сторінка в книзі казок; можна пройти знову з альбому';
+    } else if (save.tales.replay?.cur === t.id) {
+      state = 'now';
+      status = `Чекає завершення повтору: крок ${save.tales.replay.step + 1} з ${t.steps.length}`;
     } else if (t.needs && !t.needs.some(has)) {
       status = `Чекає: потрібна будівля ${either(t.needs)}`;
     } else {

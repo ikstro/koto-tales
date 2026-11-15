@@ -4,7 +4,7 @@ import { MONSTERS, MONSTER_ORDER } from '../content/monsters';
 import { DISHES, OWN_PAGE, RECIPES, RECIPE_ORDER, type RecipeCard } from '../content/recipes';
 import { CASTLE_CARDS } from '../content/castles';
 import { FIGURES, learnedPieces, pieceLine } from '../content/chess';
-import { TALES } from '../content/tales';
+import { TALES, type TaleCard } from '../content/tales';
 import { RACE_CARDS } from '../content/villages';
 import { RACES } from '../world/villages';
 import type { SaveData } from '../systems/save';
@@ -12,6 +12,7 @@ import { sfx } from '../voice/sfx';
 import { voice } from '../voice/voice';
 import { Piece, TOP, ninePlate } from './hud';
 import type { Portraits } from './portraits';
+import type { SpriteName } from './hudSprites';
 
 const CELL = 120;
 const PAD = 44;
@@ -29,6 +30,10 @@ const HEAD = 104;
 export class Album {
   private root = document.createElement('div');
   onClose: (() => void) | null = null;
+  onReplay: ((id: string) => boolean) | null = null;
+  private dismissPage: (() => void) | null = null;
+  private currentSave: SaveData | null = null;
+  private currentPage: TaleCard | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -39,18 +44,26 @@ export class Album {
       if (e.target === this.root) this.close();
     });
     parent.appendChild(this.root);
+    window.addEventListener('resize', () => {
+      if (!this.isOpen || !this.currentSave) return;
+      const page = this.currentPage;
+      this.open(this.currentSave, false);
+      if (page) this.openPage(page, false);
+    });
   }
 
   get isOpen(): boolean {
     return !this.root.classList.contains('hidden');
   }
 
-  open(save: SaveData): void {
+  open(save: SaveData, animate = true): void {
+    this.dismissPage?.();
+    this.currentSave = save;
     const W = window.innerWidth;
     const H = window.innerHeight;
     const k = Number(getComputedStyle(document.documentElement).getPropertyValue('--hud-k')) || 0.85;
     const found = new Set(save.found);
-    const entries: { img: string; got: boolean; line: string; count: number; gold?: boolean }[] = [];
+    const entries: { img: string; got: boolean; line: string; count: number; gold?: boolean; tale?: TaleCard }[] = [];
     for (const id of ITEM_ORDER) {
       if (DISHES.has(id)) continue;
       const count = id === 'coin' ? save.coins : (save.inv[id] ?? 0);
@@ -78,7 +91,7 @@ export class Album {
     // the book of tales: a page per tale, from a new row
     const book = entries.length;
     for (const t of TALES) {
-      entries.push({ img: `${import.meta.env.BASE_URL}hud/${t.sticker}.png`, got: found.has(`t:${t.id}`), line: t.retell, count: 0, gold: t.lyosha });
+      entries.push({ img: `${import.meta.env.BASE_URL}hud/${t.sticker}.png`, got: save.tales.done.includes(t.id), line: t.retell, count: 0, gold: t.lyosha, tale: t });
     }
 
     // the book of recipes: a page per dish, once it has been cooked; a tap tells the recipe
@@ -140,7 +153,9 @@ export class Album {
     score.textContent = `${n}/${entries.length}`;
     panel.appendChild(score);
     const close = new Piece(panel, 'close', pw - 70, 74, 'tile6-sh');
-    close.target(104).addEventListener('pointerdown', (e) => {
+    const closeHit = close.target(104);
+    closeHit.setAttribute('aria-label', 'Закрити альбом');
+    closeHit.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       close.el.classList.add('down');
@@ -169,12 +184,15 @@ export class Album {
         c.textContent = `×${en.count}`;
         p.pr.appendChild(c);
       }
-      p.target(CELL - 6, CELL - 6, 8).addEventListener('pointerdown', (e) => {
+      const hit = p.target(CELL - 6, CELL - 6, 8);
+      if (en.tale) hit.dataset.tale = en.tale.id;
+      hit.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (en.got) {
           voice.say(en.line, { interrupt: true, priority: 5 });
           p.bump('translateY(-10px) scale(1.08)');
+          if (en.tale && this.onReplay) this.openPage(en.tale);
         } else sfx.play('click');
       });
       pieces.push(p);
@@ -182,12 +200,118 @@ export class Album {
 
     this.root.replaceChildren(panel);
     this.root.classList.remove('hidden');
-    pieces.forEach((p, i) => p.drop(i * 22, 40));
-    sfx.play('sticker');
+    if (animate) {
+      pieces.forEach((p, i) => p.drop(i * 22, 40));
+      sfx.play('sticker');
+    }
+  }
+
+  /** An enlarged page keeps the replay target large even in a very full album. */
+  private openPage(tale: TaleCard, animate = true): void {
+    this.dismissPage?.();
+    this.currentPage = tale;
+    const shade = document.createElement('div');
+    shade.className = 'alb-page';
+    this.root.appendChild(shade);
+    const panel = document.createElement('div');
+    panel.className = 'alb-panel alb-page-panel';
+    shade.appendChild(panel);
+    const layout = () => {
+      const s = Math.min(1.2, (innerWidth - 24) / 440, (innerHeight - 24) / 390);
+      panel.style.transform = `translate(${(innerWidth - 420 * s) / 2}px, ${(innerHeight - 370 * s) / 2}px) scale(${s})`;
+    };
+    layout();
+    ninePlate(panel, 420, 370);
+    const close = new Piece(panel, 'close', 355, 68, 'tile6-sh');
+    const back = close.target(100);
+    back.setAttribute('aria-label', 'Назад до альбому');
+    const page = new Piece(panel, 'sticker-on', 210, 127, 'sticker-sh');
+    if (tale.lyosha) page.el.classList.add('gold');
+    const img = document.createElement('img');
+    img.className = 'stk-img';
+    img.src = `${import.meta.env.BASE_URL}hud/${tale.sticker}.png`;
+    img.alt = '';
+    img.style.top = `${-TOP - 46}px`;
+    page.pr.appendChild(img);
+    page.target(114).addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      voice.say(tale.retell, { interrupt: true, priority: 5 });
+      page.bump('scale(1.08)');
+    });
+    const ring = new Piece(panel, 'ring', 210, 275 + TOP);
+    const studs = Array.from({ length: 8 }, (_, i) => ring.layer(`ring-lit-${i}` as SpriteName, 'sp lit'));
+    const replay = new Piece(panel, 'tale-replay', 210, 275, 'tile6-sh');
+    const hit = replay.target(130);
+    hit.setAttribute('aria-label', 'Пройти казку знову');
+    let timer = 0;
+    let pointer: number | null = null;
+    let n = 0;
+    let began = 0;
+    const light = () => studs.forEach((s, i) => { s.style.visibility = i < n ? '' : 'hidden'; });
+    const cancel = () => {
+      clearInterval(timer);
+      timer = 0;
+      pointer = null;
+      n = 0;
+      replay.el.classList.remove('down');
+      light();
+    };
+    light();
+    const dismiss = () => {
+      cancel();
+      shade.remove();
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+      this.currentPage = null;
+      this.dismissPage = null;
+    };
+    this.dismissPage = dismiss;
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    back.addEventListener('pointerdown', (e) => { e.preventDefault(); dismiss(); sfx.play('click'); });
+    shade.addEventListener('pointerdown', (e) => { if (e.target === shade) dismiss(); });
+    hit.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (pointer !== null) return;
+      pointer = e.pointerId;
+      hit.setPointerCapture(pointer);
+      began = performance.now();
+      replay.el.classList.add('down');
+      timer = window.setInterval(() => {
+        n++;
+        light();
+        sfx.play('click', { pitch: 1 + n * 0.09 });
+        if (n === 8) {
+          cancel();
+          if (this.onReplay?.(tale.id)) this.close();
+        }
+      }, 250);
+    });
+    hit.addEventListener('pointerup', (e) => {
+      if (pointer !== e.pointerId) return;
+      const short = performance.now() - began < 400;
+      cancel();
+      if (short) voice.say('tale_replay_hold', { interrupt: true, priority: 7 });
+    });
+    hit.addEventListener('pointermove', (e) => {
+      if (pointer !== e.pointerId) return;
+      const r = hit.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cancel();
+    });
+    hit.addEventListener('pointercancel', cancel);
+    hit.addEventListener('lostpointercapture', cancel);
+    if (animate) {
+      close.drop(0, 30);
+      page.drop(0, 30);
+      replay.drop(40, 30);
+    }
   }
 
   close(): void {
     if (!this.isOpen) return;
+    this.dismissPage?.();
+    this.currentSave = null;
     this.root.classList.add('hidden');
     sfx.play('click');
     this.onClose?.();

@@ -8,7 +8,7 @@ import type { Difficulty } from '../content/difficulty';
 import { DJ_FIRST_SONG } from '../content/music';
 import type { TaskKind } from '../content/progress';
 import type { CastleSave } from '../content/castles';
-import { freshTales, PROLOGUE, TALES, type TalesSave } from '../content/tales';
+import { freshTales, normalTales, PROLOGUE, TALES, type TalesSave } from '../content/tales';
 import { freshKitchen, type KitchenSave } from '../content/recipes';
 import { freshNews, type NewsSave } from '../content/news';
 import { freshChess, type ChessSave } from '../content/chess';
@@ -154,7 +154,7 @@ export const freshBoss = (): BossSave => ({ kind: 'eater', levels: { eater: 1, n
 export const freshKit = (): SaveData['kit'] => Object.fromEntries(KIT_ORDER.flatMap((id) => (BUILDINGS[id].count === null ? [] : [[id, BUILDINGS[id].count]])));
 export const freshProgress = (): ProgressSave => ({ level: 0, kind: 'monsters', start: null, got: [] });
 
-export const SAVE_VERSION = 29;
+export const SAVE_VERSION = 30;
 export const WORLD_SEED = 20261128;
 const KEY = 'koto-tales-save';
 const SPARE = 'koto-tales-save-spare';
@@ -304,6 +304,7 @@ const MIGRATIONS: Record<number, (d: Raw) => Raw> = {
   25: (d) => ({ ...d, v: 26, wind: normalWind(d.wind) }),
   26: (d) => ({ ...d, v: 27, wind: normalWind(d.wind) }),
   28: (d) => ({ ...d, v: 29, city: freshCity() }),
+  29: (d) => ({ ...d, v: 30, tales: normalTales(d.tales) }),
   27: (d) => ({ ...d, v: 28, wind: normalWind(d.wind) }),
 };
 
@@ -317,7 +318,7 @@ export function migrate(raw: Raw): SaveData {
     v = d.v as number;
   }
   const slice = <T extends object>(fresh: T, raw: unknown): T => ({ ...fresh, ...(raw && typeof raw === 'object' ? raw : {}) });
-  return { ...freshSave(), ...d, city: normalCity(d.city), wind: normalWind(d.wind), home: normHome(d.home), kitchen: slice(freshKitchen(), d.kitchen), news: slice(freshNews(), d.news), chess: slice(freshChess(), d.chess) } as SaveData;
+  return { ...freshSave(), ...d, tales: normalTales(d.tales), city: normalCity(d.city), wind: normalWind(d.wind), home: normHome(d.home), kitchen: slice(freshKitchen(), d.kitchen), news: slice(freshNews(), d.news), chess: slice(freshChess(), d.chess) } as SaveData;
 }
 
 /**

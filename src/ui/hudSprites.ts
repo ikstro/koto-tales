@@ -382,6 +382,7 @@ export const SPRITES = {
   'b-city_pipe-sh': {w: 200,h: 200,oy: 1,x: 34,y: 88,cw: 166,ch: 112},
   'b-city_road': {w: 200,h: 200,oy: 1,x: 36,y: 84,cw: 128,ch: 109},
   'b-city_road-sh': {w: 200,h: 200,oy: 1,x: 34,y: 86,cw: 140,ch: 114},
+  'tale-replay': {w: 130,h: 130,oy: 0,x: 25,y: 20,cw: 80,ch: 77},
 } satisfies Record<string, SpriteMeta>;
 
 export type SpriteName = keyof typeof SPRITES;
