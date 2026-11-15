@@ -1008,7 +1008,8 @@
   "garden_harvest_apple": { "speaker": "pupsia", "text": "Ура, яблука! Червоні-червоні!" },
   "reward_garden": { "speaker": "narrator", "text": "Грядка в скриньці! Що посадиш, те й виросте." }
 ,
-  "first_bigchess": { "speaker": "pupsia", "text": "Великі шахи! Доведи фігурку до монетки — тільки так, як вона ходить!" },
+  "first_bigchess": { "speaker": "pupsia", "text": "Великі шахи! Доведи фігурку до монетки — тільки так, як вона ходить!" }
+,
   "item_wind_whistle": { "speaker": "narrator", "text": "Вітряний свисток! Свисни — і синій вихор прилетить." },
   "tale_wind_friend_open": { "speaker": "pupsia", "text": "Мені наснився синій вихор. Він розгубив свої мушлі!" },
   "tale_wind_friend_1": { "speaker": "pupsia", "text": "Мушлі розлетілися навколо! Зберімо їх для нашого вітряного друга." },
@@ -1020,5 +1021,27 @@
   "tornado_ride": { "speaker": "pupsia", "text": "Веди кружечком, куди хочеш. Натисни пружинку — і ми приземлимося!" },
   "tornado_land": { "speaker": "pupsia", "text": "Тут незручно сідати. Полетімо до вільної сухої землі!" },
   "tornado_gift": { "speaker": "pupsia", "text": "Мау! Вихор приніс подарунок! Наступний принесе, коли настане новий день." },
-  "new_tornadoes": { "speaker": "pupsia", "text": "У світі кружляє вогняний вихор, а доброго зустрінемо в новій казці!" }
+  "new_tornadoes": { "speaker": "pupsia", "text": "У світі кружляє вогняний вихор, а доброго зустрінемо в новій казці!" },
+  "first_city_hall": {"speaker": "pupsia", "text": "Тут покупки й міські свята. Торкнись будиночка з прапорцем!"},
+  "first_city_house": {"speaker": "pupsia", "text": "Тут житимуть сусіди. Проведімо воду та електрику!"},
+  "first_city_dining": {"speaker": "pupsia", "text": "Принеси готові страви. Сусіди поїдять і залишать монетки."},
+  "first_city_kitchen": {"speaker": "pupsia", "text": "Додай продукти й обери страву. Кухні потрібні вода та електрика."},
+  "first_city_well": {"speaker": "pupsia", "text": "Насос подає воду. З’єднаймо його з вітряком!"},
+  "first_city_tower": {"speaker": "pupsia", "text": "Башта зберігає воду. Сині смужки показують, скільки залишилось."},
+  "first_city_pipe": {"speaker": "pupsia", "text": "Водогін з’єднує насос, башту, домівки й кухню."},
+  "first_city_road": {"speaker": "pupsia", "text": "Прокладімо доріжки. По них сусідам зручніше ходити!"},
+  "city_ready": {"speaker": "pupsia", "text": "Будуймо містечко! У скриньці вже чекають будиночки."},
+  "city_need_water": {"speaker": "pupsia", "text": "Кухня чекає на воду. Перевірмо насос і труби."},
+  "city_need_power": {"speaker": "pupsia", "text": "Потрібна електрика. З’єднаймо з вітряком!"},
+  "city_need_food": {"speaker": "pupsia", "text": "Принесімо готові страви до їдальні."},
+  "city_need_path": {"speaker": "pupsia", "text": "З’єднаймо будиночки доріжками."},
+  "city_cooked": {"speaker": "pupsia", "text": "Готово! Три порції. Заберімо їх до їдальні."},
+  "city_meal": {"speaker": "pupsia", "text": "Смачного, сусіди!"},
+  "city_done": {"speaker": "pupsia", "text": "Оце свято! Кого запросимо наступного разу?"},
+  "city_buy": {"speaker": "pupsia", "text": "Ось наша покупка! Шукай у скриньці."},
+  "city_no": {"speaker": "pupsia", "text": "Поки бракує. Торкнись картинки, щоб дізнатися, чого."},
+  "city_confirm": {"speaker": "pupsia", "text": "Тут обмін і покупки. Обери картинку й підтвердь."},
+  "city_invite": {"speaker": "pupsia", "text": "Вітаємо в нашому містечку!"},
+  "new_city": {"speaker": "pupsia", "text": "Будуймо містечко біля дому! Годуй сусідів і проведи воду."},
+  "city_wait": {"speaker": "pupsia", "text": "Тут поки що бракує місця або вільного проходу."}
 }

@@ -8,6 +8,7 @@ import { MONSTERS, MONSTER_ORDER, SPAWN, type MonsterCard, type MonsterKind } fr
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
 import { hurtHero, throwBone } from './combat';
+import { inCitySafe } from './citySafety';
 import { homeDistance } from './house';
 import { playingSpeakers } from './kit';
 import { inLight, lightZones } from './power';
@@ -49,6 +50,7 @@ const note = (what: string) => {
 
 /** Why no monster may appear here, or null. */
 function spawnBlock(ctx: Ctx, x: number, z: number, night: boolean): string | null {
+  if (inCitySafe(x,z,4)) return 'city';
   const bx = Math.floor(x);
   const bz = Math.floor(z);
   const y = ctx.world.groundHeight(bx, bz);
@@ -208,6 +210,8 @@ export function updateMonsters(ctx: Ctx, dt: number): void {
       tx = m.pos.x - ctx.house!.centre.x;
       tz = m.pos.z - ctx.house!.centre.z;
       speed = m.card.chaseSpeed;
+    } else if (inCitySafe(m.pos.x,m.pos.z)) {
+      m.state='flee';tx=m.pos.x-ctx.house!.centre.x;tz=m.pos.z-ctx.house!.centre.z;speed=m.card.chaseSpeed;
     } else if (inKingdom(m.pos.x, m.pos.z)) {
       // nor into the chess kingdom: one already inside walks out
       m.state = 'flee';

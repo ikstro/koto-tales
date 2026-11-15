@@ -1,3 +1,4 @@
+import { initCity, updateCity, cityDebug } from '../systems/city';
 import { initBabusia, updateBabusia, weatherAsk } from '../systems/babusia';
 import * as THREE from 'three';
 import type { HeroId } from '../contracts';
@@ -112,6 +113,7 @@ export class Game {
     initNarration(ctx);
     initWeather(ctx, quality);
     initTornadoes(ctx);
+    initCity(ctx);
     // there from the start, empty, so its shader is built under the title and never mid-play
     ctx.clouds = createCloudSea(ctx.scene);
     initTvNews(ctx);
@@ -150,6 +152,7 @@ export class Game {
     // For automated checks: a small read-only window into the game.
     const game = this;
     (window as unknown as { __koto: object }).__koto = {
+      get city() { return cityDebug(ctx); },
       get ready() {
         return true;
       },
@@ -421,6 +424,7 @@ export class Game {
     }
     updatePortals(ctx, dt);
     updatePower(ctx, dt);
+    if (ctx.playing) updateCity(ctx, dt);
     updateLandmarks(ctx, dt);
     updateVillages(ctx, dt);
     // before the castles: both chests answer the one prompt, and the castles take it whoever stands there

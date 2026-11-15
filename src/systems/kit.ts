@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isCity, newCityObject } from '../content/city';
 import type { IWorld } from '../contracts';
 import { overlapsBlock } from '../actors/physics';
 import { breatheGhost, createBuilding, createGhost, type BuildingModel, type BuildingTick } from '../assets/buildings';
@@ -219,6 +220,7 @@ function blockedCell(ctx: Ctx, x: number, z: number): boolean {
   for (const s of standing) {
     // the robot walks about: its cell is never kept
     if (s.folding || s.card.follow || s.card.mount) continue;
+    if (isCity(s.card.id) && s.card.id !== 'city_road' && s.card.id !== 'city_pipe' && z === s.rec.z+s.card.size[1] && Math.abs(x-s.centre.x)<1.5) return true;
     const [x0, z0, x1, z1] = footprint(s);
     if (x >= x0 && x < x1 && z >= z0 && z < z1) return true;
   }
@@ -434,6 +436,7 @@ function findSpotNow(ctx: Ctx): void {
   if (card.block !== undefined) spot = lanternSpot(ctx);
   else if (card.span) spot = spanSpot(ctx, card);
   else spot = findSpot(ctx.world, card.size, p.x, p.z, p.y, ctx.player.yaw, free, card.water ? (x, z) => byWater(ctx.world, x, z, card.size[0], card.size[1]) : undefined);
+  if (spot && isCity(card.id) && ctx.house && Math.hypot(spot.x+card.size[0]/2-ctx.house.centre.x,spot.z+card.size[1]/2-ctx.house.centre.z)>64) spot=null;
   ctx.hud.setKitReady(!!spot);
 }
 
@@ -472,7 +475,7 @@ function place(ctx: Ctx): void {
     sfx.play('click');
     if (performance.now() - lastNoSpace > 8000) {
       lastNoSpace = performance.now();
-      voice.say(card.water || card.span ? 'kit_need_water' : 'kit_nospace', { priority: 6, interrupt: true });
+      voice.say(isCity(card.id) ? 'city_wait' : card.water || card.span ? 'kit_need_water' : 'kit_nospace', { priority: 6, interrupt: true });
     }
     return;
   }
@@ -488,6 +491,11 @@ function place(ctx: Ctx): void {
     findSpotNow(ctx);
   } else {
     const rec: PlacedBuilding = { id: card.id, x: spot.x, y: spot.y, z: spot.z, rot: spot.rot };
+    if (isCity(card.id)) {
+      const index = ctx.save.city.packed.findIndex(uid => ctx.save.city.objects[uid]?.kind === card.id);
+      if (index >= 0) rec.uid = ctx.save.city.packed.splice(index, 1)[0];
+      else rec.uid = newCityObject(ctx.save.city, card.id).uid;
+    }
     ctx.save.placed.push(rec);
     ctx.save.kit[card.id] = Math.max(0, (ctx.save.kit[card.id] ?? 0) - 1);
     const s = raise(ctx, rec, true);
@@ -550,6 +558,7 @@ export function packAway(ctx: Ctx, s: Standing, refund = true): void {
   if (s.folding) return;
   s.folding = true;
   s.age = 0;
+  if (refund && s.rec.uid && isCity(s.card.id) && !ctx.save.city.packed.includes(s.rec.uid)) ctx.save.city.packed.push(s.rec.uid);
   const i = ctx.save.placed.indexOf(s.rec);
   if (i >= 0) ctx.save.placed.splice(i, 1);
   const at = s.centre.clone().setY(s.centre.y + 0.5);

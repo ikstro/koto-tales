@@ -7,6 +7,7 @@ import { ARTIFACT_BUILDERS } from '../assets/artifacts';
 import { BUILDING_MODELS } from '../assets/buildings';
 import { ITEM_IDS } from '../assets/items';
 import { SPRITES } from '../ui/hudSprites';
+import { CITY_KINDS, CITY_LINES } from './city';
 import { ARTIFACTS } from './artifacts';
 import { BUILDINGS, KIT_ORDER } from './buildings';
 import { CASTLE_CARDS } from './castles';
@@ -92,6 +93,8 @@ const card = (name: string) => {
   return c;
 };
 
+for (const id of CITY_LINES) card(`town line ${id}`).line(id);
+
 // ─── heroes (three, hard-coded for now) ───
 for (const h of Object.values(HEROES)) card(`hero ${h.id}`).parts(h.model, false).line(h.lines.go).line(h.lines.hi).line(h.lines.bolt).line(h.lines.yay);
 
@@ -152,6 +155,7 @@ for (const id of givesCompanion) card(`companion ref ${id}`).need(`companion car
 
 // ─── buildings: card + model + sprite + lines + a way to get it ───
 const given = new Set<string>([
+  ...CITY_KINDS,
   ...REWARDS.flatMap((r) => (r.items ?? []).map(([b]) => b)),
   ...ENDLESS.map((e) => e.building),
   ...Object.values(RACE_CARDS).map((r) => r.prize),

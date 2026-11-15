@@ -1220,6 +1220,14 @@ const CARDS = {
     firstLine: 'first_bigchess',
     board: 4,
   },
+  city_hall: { id: 'city_hall', name: "Містечко", about: "Торкнись будиночка з прапорцем: тут покупки й міські свята.", size: [3, 3], solid: [{ dx: 0, dz: 0, h: 1 }], count: 0, sprite: 'b-city_hall', tab: 'home', firstLine: 'first_city_hall' },
+  city_house: { id: 'city_house', name: "Будинок сусідів", about: "Тут живуть сусіди: їм потрібні дорога, вода, світло й обід.", size: [4, 3], solid: [{dx:0,dz:0,h:2},{dx:1,dz:0,h:2},{dx:2,dz:0,h:2},{dx:3,dz:0,h:2},{dx:0,dz:1,h:2},{dx:3,dz:1,h:2},{dx:0,dz:2,h:2},{dx:3,dz:2,h:2}], count: 0, sprite: 'b-city_house', tab: 'home', firstLine: 'first_city_house', power: { take: 0.25 } },
+  city_dining: { id: 'city_dining', name: "Їдальня", about: "Передай готові страви: сусіди їстимуть і залишатимуть монетки.", size: [4, 3], solid: [], count: 0, sprite: 'b-city_dining', tab: 'home', firstLine: 'first_city_dining' },
+  city_kitchen: { id: 'city_kitchen', name: "Міська кухня", about: "Готує три порції з продуктів, коли є вода й електрика.", size: [3, 2], solid: [{dx:0,dz:0,h:1},{dx:1,dz:0,h:1},{dx:2,dz:0,h:1}], count: 0, sprite: 'b-city_kitchen', tab: 'home', firstLine: 'first_city_kitchen', power: { take: 1 } },
+  city_well: { id: 'city_well', name: "Криниця з насосом", about: "Подає воду до мережі, поки працює електричний насос.", size: [2, 2], solid: [{ dx: 0, dz: 0, h: 1 }], count: 0, sprite: 'b-city_well', tab: 'home', firstLine: 'first_city_well', power: { take: 0.5 } },
+  city_tower: { id: 'city_tower', name: "Водонапірна башта", about: "Зберігає воду для будинків і кухні.", size: [2, 2], solid: [{ dx: 0, dz: 0, h: 1 }], count: 0, sprite: 'b-city_tower', tab: 'home', firstLine: 'first_city_tower' },
+  city_pipe: { id: 'city_pipe', name: "Водогін", about: "З’єднує сусідні частини водної мережі.", size: [1, 1], solid: [{ dx: 0, dz: 0, h: 1 }], count: 0, sprite: 'b-city_pipe', tab: 'home', firstLine: 'first_city_pipe' },
+  city_road: { id: 'city_road', name: "Доріжка", about: "Поєднує будинки й їдальню з центром містечка.", size: [2, 2], solid: [], count: 0, sprite: 'b-city_road', tab: 'home', firstLine: 'first_city_road' },
 } satisfies Record<string, Card>;
 
 /** Defined by the cards: a new building is one card here (and one model in assets/buildings.ts). */

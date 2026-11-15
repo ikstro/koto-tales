@@ -1,3 +1,4 @@
+import { isCity } from './city';
 import type { Biome } from '../contracts';
 import type { BossKind } from '../systems/bossLogic';
 import type { SaveData } from '../systems/save';
@@ -272,6 +273,7 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     if (gift) return { state: 'later', status: `Як отримати: подарунок бабусі за казку «${gift.name}»` };
     const cr = RACES.find((r) => CASTLE_CARDS[r].prize === id);
     if (cr) return { state: 'later', status: `Як отримати: у скрині на вершині замку «${CASTLE_CARDS[cr].name}»` };
+    if (isCity(id)) return { state: 'later', status: 'Як отримати: стартовий набір містечка після казки про рибок і відкриття вітряка; додаткові будівлі купують у будиночку з прапорцем' };
     if (id === CHESS_PRIZE) return { state: 'later', status: 'Як отримати: у скрині на вершині вежі шахового королівства, після семи уроків короля' };
     if (PRESENTS.some((g) => 'building' in g && g.building === id)) return { state: 'later', status: 'Як отримати: бабуся привезе з подорожі' };
     return { state: 'later', status: 'Як отримати: нагорода скриньки згодом' };

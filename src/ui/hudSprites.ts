@@ -366,6 +366,22 @@ export const SPRITES = {
   'new-chess-kingdom-sh': {w: 200,h: 200,oy: 0.9,x: 34,y: 80,cw: 166,ch: 120},
   'new-tornadoes': {w: 200,h: 200,oy: 1.05,x: 31,y: 68,cw: 137,ch: 81},
   'map-fire-wind': {w: 160,h: 180,oy: 0.8,x: 44,y: 42,cw: 69,ch: 85},
+  'b-city_hall': {w: 200,h: 200,oy: 1,x: 36,y: 53,cw: 127,ch: 139},
+  'b-city_hall-sh': {w: 200,h: 200,oy: 1,x: 34,y: 88,cw: 166,ch: 112},
+  'b-city_house': {w: 200,h: 200,oy: 1,x: 36,y: 58,cw: 128,ch: 129},
+  'b-city_house-sh': {w: 200,h: 200,oy: 1,x: 34,y: 96,cw: 166,ch: 104},
+  'b-city_dining': {w: 200,h: 200,oy: 1,x: 36,y: 59,cw: 128,ch: 128},
+  'b-city_dining-sh': {w: 200,h: 200,oy: 1,x: 36,y: 94,cw: 164,ch: 98},
+  'b-city_kitchen': {w: 200,h: 200,oy: 1,x: 36,y: 46,cw: 128,ch: 138},
+  'b-city_kitchen-sh': {w: 200,h: 200,oy: 1,x: 36,y: 96,cw: 164,ch: 104},
+  'b-city_well': {w: 200,h: 200,oy: 1,x: 36,y: 50,cw: 128,ch: 143},
+  'b-city_well-sh': {w: 200,h: 200,oy: 1,x: 34,y: 88,cw: 166,ch: 112},
+  'b-city_tower': {w: 200,h: 200,oy: 1,x: 47,y: 15,cw: 106,ch: 168},
+  'b-city_tower-sh': {w: 200,h: 200,oy: 1,x: 46,y: 96,cw: 154,ch: 104},
+  'b-city_pipe': {w: 200,h: 200,oy: 1,x: 36,y: 37,cw: 128,ch: 156},
+  'b-city_pipe-sh': {w: 200,h: 200,oy: 1,x: 34,y: 88,cw: 166,ch: 112},
+  'b-city_road': {w: 200,h: 200,oy: 1,x: 36,y: 84,cw: 128,ch: 109},
+  'b-city_road-sh': {w: 200,h: 200,oy: 1,x: 34,y: 86,cw: 140,ch: 114},
 } satisfies Record<string, SpriteMeta>;
 
 export type SpriteName = keyof typeof SPRITES;

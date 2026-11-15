@@ -714,7 +714,9 @@ export function wakeHeroes(ctx: Ctx, game: Game): Promise<HeroId> {
         }
       },
       get info() {
-        return { hero: chosen?.id ?? null, t: +T.toFixed(2), tau: chosen ? +(T - tapT).toFixed(2) : null, end: chosen ? +endT.toFixed(2) : null };
+        const rect=ctx.renderer.domElement.getBoundingClientRect();
+        const targets=sleepers.map(h=>{const p=headPos(h,new THREE.Vector3()).project(camera);return {hero:h.id,x:rect.left+(p.x*.5+.5)*rect.width,y:rect.top+(-p.y*.5+.5)*rect.height};});
+        return { hero: chosen?.id ?? null, t: +T.toFixed(2), tau: chosen ? +(T - tapT).toFixed(2) : null, end: chosen ? +endT.toFixed(2) : null, targets };
       },
     };
     game.intro = intro;

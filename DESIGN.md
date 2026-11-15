@@ -72,6 +72,22 @@ No digging and no loose bricks (the owner's call): the ground is never changed. 
 - **What the party carries** (the owner's call, 2026-10-30): the box holds everything the party carries. Items that can be used (`use` on the item card, CONTENT.md) sit in a **second row** of the kit plate, under the buildings, each as its album sticker tile with how many on a number tile. A tap uses one: the plate closes, the effect starts at once with a ring of sparkles in its colour round the party (`src/systems/effects.ts`). None carried: no row, the plate is as before. Keys (`use: 'auto'`) never show there; they fire by themselves next to their lock. The prompt pieces (apple, cone) stay as they are.
 - Buildings: **tent** (sleep in it at night), **boombox** (music), **lantern** (never runs out; inside the boss's wasteland the box picks it by itself and ✓ pulses), the power ones below, the villages' prizes (see «Villages»), food and the swings (see «Food and swings»), the garden bed (see «Home life»).
 
+## Town around home
+
+The owner's city implementation request (2026-11-15), planned in `docs/city-implementation-plan.md`. Ready-made town buildings use the existing kit; no digging or terrain changes. After the fish prologue and owning a windmill, a starter set arrives once: hall, house, dining area, kitchen, well/pump, tank, six water connectors and eight road pieces, plus four each of apple, carrot and potato. Extra town buildings are bought at the hall; the catalogue supplements achievement rewards without reordering them.
+
+Town placement is limited to 64 blocks from home. Up to three houses and six permanent neighbours, plus two event guests. Neighbours are separate elf, gnome and robot NPCs. Doors have protected approaches. Roads are preferred routes; neighbours may also use clear ground. The hall, houses and dining areas have bounded safe zones; monsters and the fire wind keep out. Packing a house preserves its residents, who wait until it stands again.
+
+Tap a building for a paginated picture plate, with explicit purchase and stock-transfer confirmation. Food is transferred from the backpack deliberately. The town kitchen uses existing recipes: an eight-second batch gives three portions and requires power and three water units. Missing services pause work; cancellation returns reserved products. Dining reserves seats and portions and pays only for completed meals. Homemade dishes and edible gifts can feed residents but do not produce sale income.
+
+Water nodes within seven blocks join automatically. A powered well supplies three units/second; tanks store 60, increasing by 30 per upgrade. Residents use 0.04 units/second at home. Water is saved per tank, including when packed. House power draw is 0.25, kitchen 1, pump 0.5. Existing all-or-nothing electrical network rules remain. Water is a network state, not another backpack item or currency.
+
+Town instance upgrades have two gold studs, independent of global kit upgrades. Houses gain places, dining areas seats, kitchens stock capacity and tanks water capacity. Costs are 30 then 60 coins. Levels, stocks and work remain with each packed instance. Additional existing garden beds cost 16 coins at the hall, up to 12 owned; they keep their existing planting, watering and harvest rules.
+
+Repeatable events use existing dishes: a paid group lunch and a music evening (12 coins and nearby playing music). Preparation has no deadline and can be refunded before launch. Requirements cycle through 3/6/9/12 portions. A running event waits if its venue disappears; its reward cannot replay after loading. One event at a time, separate from tales. Town activity advances only during active play near home; pauses, maps, sleep, hidden tabs and journeys create no unattended consumption or income.
+
+The first-release scope, checks and approved voiced lines are recorded in `docs/city-review.md`. Desktop tests do not replace tablet performance checks and child playtesting.
+
 ## Power
 One rule: **what stands close (7 blocks) joins by itself** — wires sag between neighbours, sparks run along the ones that work. Nobody drags a wire. Numbers are «sparks» a second (`src/content/power.ts`, tested):
 | Building | Power | Look |

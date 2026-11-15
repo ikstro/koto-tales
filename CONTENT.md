@@ -110,6 +110,12 @@ a place in `REWARDS` (`src/content/progress.ts`, product order — ask the owner
 - Бабуся's verbs (each documented on `BuildingCard`, run by `src/systems/gadgets.ts`): `blast` (throws monsters back), `stage` (standing on it the party sings), `tap` (`drum | weather | cinema | fireworks | surprise | telescope`, a tap on the thing), `keys`, `fog`, `pedal`, `water` (set by water only), `rod`, `turret`, `bubble`, `wash`, `span` (bank to bank across water), `mount` (a hero rides it), `daily` (a thing by it each morning). `ride` and `swing` take their numbers.
 - `BuildingModel.update(dt, tick)` animates it; `powerBulb` (`buildingParts.ts`) for powered ones.
 
+## Town engine extension
+
+The town is a bounded engine system (`content/city.ts`, `content/water.ts`, `systems/city.ts`). Its eight building ids are registered in `CITY_KINDS`, `BUILDINGS` and `BUILDING_MODELS`. Acquisition is the one-time starter and the hall catalogue, checked by the registry. The existing reward order is preserved. This is an engine extension, not a new item category or an ordinary food-place flag.
+
+Persistent `uid`, individual level, local stock, tank water and kitchen work live in `save.city`. Packing stores the same instance. Existing recipe and dish ids are reused. New NPC routines, water behaviours or event types require engine changes and conservation/resume checks. All instruction lines are checked through `CITY_LINES`. See DESIGN.md «Town around home» and `docs/city-review.md`.
+
 ## Companion — `src/content/companions.ts`
 A friend who walks with the party (not playable). Card `{ id, name, model: { kind: 'parts', id },
 speaker, trick, lines: { hi, yay } }`; model `src/assets/parts/<id>.ts` (`build` + `face`, as a monster);

@@ -4,6 +4,7 @@
  * Each model animates itself from `update`; the systems only move and show it.
  */
 import * as THREE from 'three';
+import { createCityHall, createCityHouse, createCityDining, createCityKitchen, createCityWell, createCityTower, createCityPipe, createCityRoad } from './city';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Skin } from '../contracts';
 import type { BuildingId } from '../content/buildings';
@@ -118,6 +119,9 @@ export interface BuildingTick {
   eat?: number;
   /** Its upgrade level, 0..3 (the big speaker turns gold at 3). */
   level?: number;
+  /** Town tank fill, 0..1; kitchen progress, 0..1. */
+  waterFill?: number;
+  kitchenProgress?: number;
   /** Seconds since it last acted (a drum hit, a bass blow, a shot, a bubble, a washed monster, a firework, a tap). */
   pulse?: number;
   /** Which drum was hit last: 0 the big drum, 1 the snare, 2 the cymbal. */
@@ -234,6 +238,15 @@ export const BUILDING_MODELS: Record<BuildingId, (skin: Skin) => BuildingModel> 
   pieoven: createPieoven,
   garden: createGarden,
   bigchess: createBigchess,
+  city_hall: createCityHall,
+  city_house: createCityHouse,
+  city_dining: createCityDining,
+  city_kitchen: createCityKitchen,
+  city_well: createCityWell,
+  city_tower: createCityTower,
+  city_pipe: createCityPipe,
+  city_road: createCityRoad,
+
 };
 
 export function createBuilding(skin: Skin, id: BuildingId): BuildingModel {

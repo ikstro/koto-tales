@@ -44,20 +44,19 @@ const until = (f, s = 300) => page.waitForFunction(f, null, { timeout: s * 1000,
 let ok = false;
 try {
   const sep = base.includes('?') ? '&' : '?';
-  await page.goto(`${base}${sep}fresh=1&mute=1`);
+  const tier = opt('tier');
+  await page.goto(`${base}${sep}fresh=1&mute=1${tier ? `&tier=${encodeURIComponent(tier)}` : ''}`);
   await page.waitForSelector('.title-play', { state: 'visible', timeout: 300000 });
   console.log('title up');
   await page.waitForTimeout(1500);
   await page.click('.title-play', { force: true });
   await until(() => window.__koto?.wake && !window.__koto.wake.title);
   console.log('bedroom up');
-  await page.waitForTimeout(3000);
-  outer: for (let y = Math.round(H * 0.3); y < H * 0.95; y += 40)
-    for (let x = Math.round(W * 0.12); x < W * 0.95; x += 50) {
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(120);
-      if (await page.evaluate(() => window.__koto.wake?.hero)) break outer;
-    }
+  await until(() => window.__koto.wake.t > 0.15);
+  const target = await page.evaluate(() => window.__koto.wake.targets.find(t => t.x>0 && t.y>0 && t.x<innerWidth && t.y<innerHeight));
+  if (!target) throw new Error('No sleeping hero is visible');
+  await page.mouse.click(target.x, target.y);
+  await until(() => !!window.__koto.wake?.hero);
   await until(() => window.__koto.state.playing);
   console.log('playing:', await page.evaluate(() => window.__koto.wake?.hero));
   await page.waitForTimeout(8000);

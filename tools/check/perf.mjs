@@ -97,25 +97,23 @@ await step('start: title ▶, wake a hero', async () => {
   await page.waitForTimeout(1500);
   await page.click('.title-play', { force: true });
   await until(() => window.__koto?.wake && !window.__koto.wake.title, null, 300);
-  await page.waitForTimeout(3000);
-  outer: for (let y = Math.round(H * 0.3); y < H * 0.95; y += 40)
-    for (let x = Math.round(W * 0.12); x < W * 0.95; x += 50) {
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(120);
-      if (await ev(() => window.__koto.wake?.hero)) break outer;
-    }
+  await until(() => window.__koto.wake.t > 0.15);
+  const target=await ev(()=>window.__koto.wake.targets.find(t=>t.x>0&&t.y>0&&t.x<innerWidth&&t.y<innerHeight));
+  if(!target)throw new Error('No sleeping hero visible');
+  await page.mouse.click(target.x,target.y);
+  await until(()=>!!window.__koto.wake?.hero);
   await until(() => window.__koto.state.playing, null, 300);
   await gameTime(3);
 });
 // the portal reward, so the village portal can take the party home later
 await ev(() => window.__kotoProgress.finish());
 await step('walk', async () => {
-  await page.keyboard.down('KeyW');
+  const x=Math.min(90,W*.15), y=H-90;
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y-65);
   await gameTime(6);
-  await page.keyboard.up('KeyW');
-  await page.keyboard.down('KeyD');
+  await page.mouse.up();await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+65,y);
   await gameTime(6);
-  await page.keyboard.up('KeyD');
+  await page.mouse.up();
 });
 await step('signal: put up, show', async () => {
   for (const id of ['generator', 'radar', 'wifi', 'transmitter', 'lamp']) {
