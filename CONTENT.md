@@ -112,9 +112,9 @@ a place in `REWARDS` (`src/content/progress.ts`, product order — ask the owner
 
 ## Town engine extension
 
-The town is a bounded engine system (`content/city.ts`, `content/water.ts`, `systems/city.ts`). Its eight building ids are registered in `CITY_KINDS`, `BUILDINGS` and `BUILDING_MODELS`. Acquisition is the one-time starter and the hall catalogue, checked by the registry. The existing reward order is preserved. This is an engine extension, not a new item category or an ordinary food-place flag.
+The town is a bounded engine system (`content/city.ts`, `content/townRoads.ts`, `systems/city.ts`, `systems/townRoads.ts`). Its six ids are in `CITY_KINDS`, `BUILDINGS` and `BUILDING_MODELS`: hall, house, restaurant, well, water tower, and the road — a brush with a card (for the box's picture) and no instances. They come by the one-time first set and the hall's book (`CITY_START`, `CITY_PRICES`, `CITY_MOST`), never by `REWARDS`. This is an engine extension, not a new kind of card.
 
-Persistent `uid`, individual level, local stock, tank water and kitchen work live in `save.city`. Packing stores the same instance. Existing recipe and dish ids are reused. New NPC routines, water behaviours or event types require engine changes and conservation/resume checks. All instruction lines are checked through `CITY_LINES`. See DESIGN.md «Town around home» and `docs/city-review.md`.
+`save.city` keeps the instances (`uid`, level, pantry, the cook's job, the jar) and `towns` (the hall, its place, the road tiles, the townsfolk). Packing keeps the instance. Recipes and dishes are the existing ones (`nextDish`). The lines are checked through `CITY_LINES`; townsfolk speak as `townsman` / `townswoman`, the twelve looks are `town_0 … town_11` and `town_cook` (`assets/parts/townsfolk.ts`). A new town building, need or behaviour is engine work with a conservation test (`content/city.test.ts`). See DESIGN.md «Town»; `node tools/check/city.mjs` plays it through.
 
 ## Companion — `src/content/companions.ts`
 A friend who walks with the party (not playable). Card `{ id, name, model: { kind: 'parts', id },

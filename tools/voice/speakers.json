@@ -19,5 +19,7 @@
   "babusia": { "engine": "holos", "voice": "cv_f_34013156", "hz": 187, "rate": 0.96 },
   "olia": { "engine": "holos", "voice": "studio_tetiana", "hz": 193, "rate": 0.98 },
   "anchor": { "engine": "holos", "voice": "cv_m_b016b748", "hz": 120, "rate": 1.08 },
-  "chess_king": { "engine": "holos", "voice": "cv_m_b016b748", "hz": 90, "rate": 0.92 }
+  "chess_king": { "engine": "holos", "voice": "cv_m_b016b748", "hz": 90, "rate": 0.92 },
+  "townsman": { "engine": "holos", "voice": "cv_m_b016b748", "hz": 108, "rate": 1.0 },
+  "townswoman": { "engine": "holos", "voice": "studio_tetiana", "hz": 204, "rate": 1.0 }
 }

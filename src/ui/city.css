@@ -1,73 +1,53 @@
-/* Town picture plate. Numbers use the same printed font as the HUD. */
-.city-overlay[hidden] { display: none; }
-.city-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 55;
-  display: grid;
-  place-items: center;
-  background: #203b3440;
-  touch-action: none;
+/* The town's plates (ui/city.ts): the same pieces and plates as the album and the pantry. */
+.town-plate .town-head {
+  transform: scale(0.62);
 }
-.city-plate {
-  background: #2f918b;
-  border: 5px solid #236f69;
-  border-radius: 18px;
-  padding: 10px;
-  box-shadow: 0 8px 0 #1a514e, 0 14px 22px #18392b66;
-  max-width: 92vw;
-  max-height: 94dvh;
+
+/* a building's model as a small picture on a round tab */
+.town-plate .town-mini {
+  transform: scale(0.42);
 }
-.city-row {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  color: #ffe3a3;
-  font: 900 18px/1 'Nunito HUD', sans-serif;
+
+.town-plate .town-building {
+  transform: scale(0.66);
 }
-.city-cells {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(54px, 90px));
-  gap: 8px;
-  margin: 12px 0;
-  min-height: 130px;
+
+.town-plate .town-building .hit {
+  transform: scale(1.5);
 }
-.city-piece {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: clamp(44px, 8vmin, 76px);
-  height: clamp(44px, 8vmin, 76px);
-  padding: 3px;
-  background: #eab02b;
-  border: 0;
-  border-bottom: 4px solid #a5781c;
-  border-radius: 10px;
-  cursor: pointer;
-  box-shadow: 0 2px 3px #173f3a55;
+
+.town-plate .town-tab:not(.on) .stk-img,
+.town-plate .town-tab:not(.on) .town-mini {
+  filter: saturate(0.7) opacity(0.85);
 }
-.city-piece img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
+
+.town-plate .town-tab.on > .bd {
+  transform: translateY(-7px);
 }
-.city-piece span {
+
+/* not to be had now: pale, never a silhouette */
+.town-plate .town-off .stk-img,
+.town-plate .town-off.town-building .sp:not(.sh) {
+  filter: saturate(0.45) opacity(0.6);
+}
+
+/* chosen: lifted, with the gold of an active piece */
+.town-plate .town-chosen > .bd {
+  transform: translateY(-10px);
+  filter: drop-shadow(0 0 5px #ffd23a) drop-shadow(0 0 2px #ffd23a);
+}
+
+.town-plate .town-price {
   position: absolute;
-  right: -2px;
-  bottom: -4px;
-  background: #ffe3a3;
-  border-radius: 5px;
-  padding: 0 4px;
-  font: 900 17px/1 'Nunito HUD', sans-serif;
-  color: #4a2c14;
+  left: 0;
+  width: 0;
+  height: 0;
 }
-.city-piece.active { outline: 3px solid #ffd23a; transform: translateY(-3px); }
-.city-piece.unavailable, .city-piece:disabled { filter: saturate(.3); opacity: .6; }
-.city-piece:active { transform: translateY(3px); }
-@media (max-height: 440px) {
-  .city-plate { padding: 5px; }
-  .city-cells { margin: 5px 0; min-height: 100px; gap: 4px; }
-  .city-piece { width: 44px; height: 44px; }
+
+.town-plate .town-building .town-price {
+  transform: scale(1.5);
+}
+
+.town-plate .town-coin {
+  transform: scale(0.52);
 }

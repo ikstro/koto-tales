@@ -642,6 +642,17 @@ shoot('kit', toolbox(), 150, 150, { oy: 0.5 });
 shoot('ok', roundTile(1, C.green, printCheck(CREAM), 0.6), 130, 130, { shadow: 'tile6-sh' });
 shoot('moon', roundTile(1, C.navy, printMoon(CREAM, '#ffd23a', C.navy), 0.6), 130, 130, { shadow: 'tile6-sh' });
 shoot('fold', roundTile(1, C.mustard, printFold(INK, C.coral), 0.6), 130, 130, { shadow: 'tile6-sh' });
+/** An arrow up over two gold studs: make this town building better (its price stands beside it). */
+const printUp = (x, s) => {
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  x.fillStyle = CREAM; x.strokeStyle = CREAM; x.lineWidth = 64;
+  x.beginPath(); x.moveTo(s / 2, s / 2 + 50); x.lineTo(s / 2, s / 2 - 50); x.stroke();
+  x.lineWidth = 24;
+  x.beginPath(); x.moveTo(s / 2 - 120, s / 2 - 40); x.lineTo(s / 2 + 120, s / 2 - 40); x.lineTo(s / 2, s / 2 - 180); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = C.gold;
+  for (const dx of [-74, 74]) { x.beginPath(); x.arc(s / 2 + dx, s / 2 + 158, 38, 0, Math.PI * 2); x.fill(); }
+};
+shoot('town-up', roundTile(1, C.teal, printUp, 0.6), 130, 130, { shadow: 'tile6-sh' });
 shoot('exit', roundTile(1, C.mustard, printExit(INK, C.coral), 0.6), 130, 130, { shadow: 'tile6-sh' });
 shoot('restart', roundTile(1, C.mustard, printSprout(INK, C.green), 0.6), 130, 130, { shadow: 'tile6-sh' });
 // A broad circular arrow, printed on the same toy tile as the other controls.

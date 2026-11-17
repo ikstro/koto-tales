@@ -4,28 +4,29 @@ import { LINES } from './lines';
 import { LATEST_RELEASE, RELEASES, latestReleases, unseenThings } from './whatsNew';
 
 describe('«Що нового»', () => {
-  it('releases count up from 1, the latest adds tale replays', () => {
-    expect(RELEASES.map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(LATEST_RELEASE).toBe(9);
+  it('releases count up from 1 (8, the first town, was taken out), the latest is the new town', () => {
+    expect(RELEASES.map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 10]);
+    expect(LATEST_RELEASE).toBe(10);
   });
 
   it('a save sees every release after its own', () => {
     expect(unseenThings(0).length).toBe(20);
     expect(unseenThings(0)[0].id).toBe('flight');
-    expect(unseenThings(1).map((t) => t.id)).toEqual(['bighouse', 'slide', 'chess', 'easel', 'hometv', 'chess_kingdom', 'tornadoes', 'tornado_map', 'tornado_hunt', 'tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(2).map((t) => t.id)).toEqual(['chess_kingdom', 'tornadoes', 'tornado_map', 'tornado_hunt', 'tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(3).map((t) => t.id)).toEqual(['tornadoes','tornado_map', 'tornado_hunt', 'tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(4).map((t) => t.id)).toEqual(['tornado_map', 'tornado_hunt', 'tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(5).map((t) => t.id)).toEqual(['tornado_hunt', 'tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(6).map((t) => t.id)).toEqual(['tornado_roam', 'city', 'tale_replay']);
-    expect(unseenThings(7).map((t) => t.id)).toEqual(['city', 'tale_replay']);
-    expect(unseenThings(8).map((t) => t.id)).toEqual(['tale_replay']);
+    expect(unseenThings(1).map((t) => t.id)).toEqual(['bighouse', 'slide', 'chess', 'easel', 'hometv', 'chess_kingdom', 'tornadoes', 'tornado_map', 'tornado_hunt', 'tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(2).map((t) => t.id)).toEqual(['chess_kingdom', 'tornadoes', 'tornado_map', 'tornado_hunt', 'tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(3).map((t) => t.id)).toEqual(['tornadoes','tornado_map', 'tornado_hunt', 'tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(4).map((t) => t.id)).toEqual(['tornado_map', 'tornado_hunt', 'tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(5).map((t) => t.id)).toEqual(['tornado_hunt', 'tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(6).map((t) => t.id)).toEqual(['tornado_roam', 'tale_replay', 'city2']);
+    expect(unseenThings(7).map((t) => t.id)).toEqual(['tale_replay', 'city2']);
+    expect(unseenThings(8).map((t) => t.id)).toEqual(['tale_replay', 'city2']);
+    expect(unseenThings(9).map((t) => t.id)).toEqual(['city2']);
     expect(unseenThings(LATEST_RELEASE)).toEqual([]);
   });
 
   it('the newest release comes first in «Зміст гри»', () => {
-    expect(latestReleases(2).map((r) => r.id)).toEqual([9, 8]);
-    expect(latestReleases(1).map((r) => r.id)).toEqual([9]);
+    expect(latestReleases(2).map((r) => r.id)).toEqual([10, 9]);
+    expect(latestReleases(1).map((r) => r.id)).toEqual([10]);
   });
 
   it('every thing has a picture, Пупся’s line and a sentence for the parents', () => {

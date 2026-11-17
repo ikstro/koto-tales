@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { isCity, newCityObject } from '../content/city';
+import { claimHall, isCity, newCityObject, townAt, type CityThing, type Town } from '../content/city';
+import type { LineId } from '../content/lines';
 import type { IWorld } from '../contracts';
 import { overlapsBlock } from '../actors/physics';
 import { breatheGhost, createBuilding, createGhost, type BuildingModel, type BuildingTick } from '../assets/buildings';
@@ -12,6 +13,7 @@ import { events } from '../core/events';
 import { cutawayModel } from '../render/skins/cutaway';
 import { music } from '../voice/music';
 import { addSite, offView, previewWires, removeSite, type PowerSite } from './power';
+import { brushEnd, brushStart, brushStep, brushUndo, liftUnderHero, roadCell, roadUnderHero, roadsActive } from './townRoads';
 import { sfx } from '../voice/sfx';
 import { voice } from '../voice/voice';
 import { B } from '../world/blocks';
@@ -212,20 +214,37 @@ export function releaseCells(cells: [number, number][]): void {
   for (const [x, z] of cells) reserved.delete(`${x},${z}`);
 }
 
-/** The house, other buildings and the portal keep their ground. */
-function blockedCell(ctx: Ctx, x: number, z: number): boolean {
+/** Ground something stands on: the house, the portal's place, a building's footprint (a town's road keeps off it too). */
+export function kitTaken(ctx: Ctx, x: number, z: number): boolean {
   const f = ctx.house?.footprint;
   if (f && x >= f.x0 - 1 && x < f.x1 + 1 && z >= f.z0 - 1 && z < f.z1 + 1) return true;
   if (reserved.has(`${x},${z}`)) return true;
   for (const s of standing) {
     // the robot walks about: its cell is never kept
     if (s.folding || s.card.follow || s.card.mount) continue;
-    if (isCity(s.card.id) && s.card.id !== 'city_road' && s.card.id !== 'city_pipe' && z === s.rec.z+s.card.size[1] && Math.abs(x-s.centre.x)<1.5) return true;
     const [x0, z0, x1, z1] = footprint(s);
     if (x >= x0 && x < x1 && z >= z0 && z < z1) return true;
   }
   return false;
 }
+
+/** The house, other buildings and the portal keep their ground; so do a town's roads and the doorsteps of its buildings. */
+function blockedCell(ctx: Ctx, x: number, z: number): boolean {
+  if (kitTaken(ctx, x, z) || roadCell(x, z)) return true;
+  for (const s of standing) {
+    if (!s.folding && isCity(s.card.id) && z === s.rec.z + s.card.size[1] && Math.abs(x + 0.5 - s.centre.x) < 1.5) return true;
+  }
+  return false;
+}
+
+/** The town this ground belongs to, if its hall stands (only there the town's buildings and roads go). */
+function townFor(ctx: Ctx, x: number, z: number): Town | null {
+  const t = townAt(ctx.save.city, x, z);
+  return t && t.hall && standing.some((s) => !s.folding && s.rec.uid === t.hall) ? t : null;
+}
+const hallStands = (): boolean => standing.some((s) => !s.folding && s.card.id === 'city_hall');
+/** Why the chosen building has no spot (said on the tick). */
+let noSpot: LineId = 'kit_nospace';
 
 function barrierCells(s: Standing): [number, number, number][] {
   const out: [number, number, number][] = [];
@@ -391,7 +410,8 @@ export function raiseLevel(ctx: Ctx, id: BuildingId): void {
 /** The kit plate's pieces (only what the child has: in the box or standing) and the build button's look. */
 export function pushHud(ctx: Ctx): void {
   ctx.hud.setKitItems(
-    KIT_ORDER.filter((id) => BUILDINGS[id].count === null || owned(ctx, id) > 0).map((id) => {
+    // the road is in the box once there is a town hall to lead it to
+    KIT_ORDER.filter((id) => (id === 'city_road' ? owned(ctx, 'city_hall') > 0 : BUILDINGS[id].count === null || owned(ctx, id) > 0)).map((id) => {
       const card = BUILDINGS[id];
       return { id, sprite: card.sprite, count: card.count === null ? null : (ctx.save.kit[id] ?? 0), level: ctx.save.upgrades[id] ?? 0, tab: card.tab };
     }),
@@ -405,18 +425,32 @@ export function pick(ctx: Ctx, id: BuildingId | null, byBoss = false): void {
     sfx.play('click');
     return;
   }
+  // the road is a brush, not a building: it needs a town to belong to
+  if (id === 'city_road' && !roadsActive()) {
+    sfx.play('click');
+    sayNoSpot(hallStands() ? 'city_far' : 'city_need_hall');
+    return;
+  }
+  if (selected === 'city_road' && id !== 'city_road') brushEnd();
   selected = id;
   auto = byBoss && id !== null;
   // never the last building's spot: this one's is found at once
   spot = null;
-  if (id) findSpotNow(ctx);
+  if (id === 'city_road') {
+    brushStart();
+    ctx.hud.setKitReady(true);
+    if (!ctx.save.said.includes('first_city_road')) {
+      ctx.save.said.push('first_city_road');
+      voice.say('first_city_road', { priority: 7, interrupt: true });
+    }
+  } else if (id) findSpotNow(ctx);
   else ctx.hud.setKitReady(false);
   if (ghost && ghostId !== id) {
     ctx.scene.remove(ghost);
     ghost = null;
     ghostId = null;
   }
-  if (id && !ghost) {
+  if (id && id !== 'city_road' && !ghost) {
     ghost = createGhost(ctx.skin, id);
     ghostId = id;
     ghost.visible = false;
@@ -428,15 +462,28 @@ export function pick(ctx: Ctx, id: BuildingId | null, byBoss = false): void {
 
 /** Where the chosen building would go now (the ghost walks there; ✓ puts it up there). */
 function findSpotNow(ctx: Ctx): void {
-  if (!selected) return;
+  if (!selected || selected === 'city_road') return;
   spotTimer = 0.12;
   const card = BUILDINGS[selected];
+  noSpot = card.water || card.span ? 'kit_need_water' : 'kit_nospace';
+  // a town's buildings go on the ground of a town whose hall stands; the hall itself begins one anywhere
+  if (isCity(card.id) && card.id !== 'city_hall' && !hallStands()) {
+    spot = null;
+    noSpot = 'city_need_hall';
+    ctx.hud.setKitReady(false);
+    return;
+  }
   const free = (x: number, z: number) => blockedCell(ctx, x, z) || underHero(ctx, x, z);
   const p = ctx.player.pos;
   if (card.block !== undefined) spot = lanternSpot(ctx);
   else if (card.span) spot = spanSpot(ctx, card);
+  // a town's buildings stand on the road's even grid (their front and left edges on its lines), so a road runs flush along them
+  else if (isCity(card.id)) spot = findSpot(ctx.world, card.size, p.x, p.z, p.y, ctx.player.yaw, free, (x, z) => x % 2 === 0 && (z + card.size[1]) % 2 === 0);
   else spot = findSpot(ctx.world, card.size, p.x, p.z, p.y, ctx.player.yaw, free, card.water ? (x, z) => byWater(ctx.world, x, z, card.size[0], card.size[1]) : undefined);
-  if (spot && isCity(card.id) && ctx.house && Math.hypot(spot.x+card.size[0]/2-ctx.house.centre.x,spot.z+card.size[1]/2-ctx.house.centre.z)>64) spot=null;
+  if (spot && isCity(card.id) && card.id !== 'city_hall' && !townFor(ctx, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2)) {
+    spot = null;
+    noSpot = 'city_far';
+  }
   ctx.hud.setKitReady(!!spot);
 }
 
@@ -468,15 +515,19 @@ export function pickedByBoss(): boolean {
   return auto;
 }
 
+/** Why not here, by voice, and not over and over. */
+function sayNoSpot(line: LineId): void {
+  if (performance.now() - lastNoSpace < 8000) return;
+  lastNoSpace = performance.now();
+  voice.say(line, { priority: 6, interrupt: true });
+}
+
 function place(ctx: Ctx): void {
   if (!selected) return;
   const card = BUILDINGS[selected];
   if (!spot) {
     sfx.play('click');
-    if (performance.now() - lastNoSpace > 8000) {
-      lastNoSpace = performance.now();
-      voice.say(isCity(card.id) ? 'city_wait' : card.water || card.span ? 'kit_need_water' : 'kit_nospace', { priority: 6, interrupt: true });
-    }
+    sayNoSpot(noSpot);
     return;
   }
   const at = new THREE.Vector3();
@@ -494,7 +545,9 @@ function place(ctx: Ctx): void {
     if (isCity(card.id)) {
       const index = ctx.save.city.packed.findIndex(uid => ctx.save.city.objects[uid]?.kind === card.id);
       if (index >= 0) rec.uid = ctx.save.city.packed.splice(index, 1)[0];
-      else rec.uid = newCityObject(ctx.save.city, card.id).uid;
+      else rec.uid = newCityObject(ctx.save.city, card.id as CityThing).uid;
+      // the town is where its hall stands
+      if (card.id === 'city_hall') claimHall(ctx.save.city, rec.uid, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2);
     }
     ctx.save.placed.push(rec);
     ctx.save.kit[card.id] = Math.max(0, (ctx.save.kit[card.id] ?? 0) - 1);
@@ -545,10 +598,12 @@ export function nearestStanding(ctx: Ctx, only?: (c: BuildingCard) => boolean): 
 
 /** The fold piece is offered next to the child's buildings, unless the child is placing one. */
 export function canFold(ctx: Ctx): boolean {
-  return !selected && nearestStanding(ctx) !== null;
+  return !selected && (roadUnderHero(ctx) || nearestStanding(ctx) !== null);
 }
 
 function fold(ctx: Ctx): void {
+  // standing on a road tile, the tile comes up first: it is free to lay again, a building is not
+  if (liftUnderHero(ctx)) return;
   const s = nearestStanding(ctx);
   if (s) packAway(ctx, s);
 }
@@ -666,9 +721,16 @@ const DROP_FROM = 3;
 
 export function updateKit(ctx: Ctx, dt: number): void {
   t += dt;
-  if (ctx.input.take('kit:cancel')) pick(ctx, null);
-  if (ctx.input.take('kit:place')) place(ctx);
+  // the road brush: the cross takes the last tile back (none left: the brush is put away), the tick is «done»
+  if (ctx.input.take('kit:cancel') && !(selected === 'city_road' && brushUndo(ctx))) pick(ctx, null);
+  if (ctx.input.take('kit:place')) {
+    if (selected === 'city_road') {
+      sfx.play('place', { pitch: 1.25 });
+      pick(ctx, null);
+    } else place(ctx);
+  }
   if (ctx.input.take('prompt:fold') && !selected) fold(ctx);
+  if (selected === 'city_road' && ctx.playing && !ctx.sleeping && brushStep(ctx, (x, z) => kitTaken(ctx, x, z)) === 'far') sayNoSpot('city_far');
 
   // the ghost follows the hero on a free spot
   if (selected && ghost) {

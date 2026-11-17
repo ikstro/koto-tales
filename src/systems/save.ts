@@ -1,4 +1,4 @@
-import { freshCity, normalCity, type CitySave } from '../content/city';
+import { freshCity, normalCity, upgradeCity30, type CitySave } from '../content/city';
 import { freshBabusia, type BabusiaSave } from '../content/babusia';
 import { freshWind, normalWind, type WindSave } from '../content/tornadoes';
 import { freshHome, normHome, type HomeSave } from '../content/home';
@@ -154,7 +154,7 @@ export const freshBoss = (): BossSave => ({ kind: 'eater', levels: { eater: 1, n
 export const freshKit = (): SaveData['kit'] => Object.fromEntries(KIT_ORDER.flatMap((id) => (BUILDINGS[id].count === null ? [] : [[id, BUILDINGS[id].count]])));
 export const freshProgress = (): ProgressSave => ({ level: 0, kind: 'monsters', start: null, got: [] });
 
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 export const WORLD_SEED = 20261128;
 const KEY = 'koto-tales-save';
 const SPARE = 'koto-tales-save-spare';
@@ -306,6 +306,8 @@ const MIGRATIONS: Record<number, (d: Raw) => Raw> = {
   28: (d) => ({ ...d, v: 29, city: freshCity() }),
   29: (d) => ({ ...d, v: 30, tales: normalTales(d.tales) }),
   27: (d) => ({ ...d, v: 28, wind: normalWind(d.wind) }),
+  // v31: the town by the road (roads as tiles, the restaurant, no pipes): content/city.ts upgradeCity30.
+  30: (d) => ({ ...upgradeCity30(d), v: 31 }),
 };
 
 export function migrate(raw: Raw): SaveData {

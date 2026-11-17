@@ -181,6 +181,8 @@ export interface Skin {
   decorate?(g: ChunkGeometry, distChunks: number): THREE.Object3D | null;
   /** Temporarily scatter loose decorative plants; null only advances restoration. World blocks stay intact. */
   disturbDecor?(at:THREE.Vector3|null,seconds:number,onBreak:(at:THREE.Vector3,color:number)=>void):void;
+  /** Loose plants on these blocks stay hidden while ground cover (a town's road) lies there; called again when it changes. */
+  coverDecor?(covered:(x:number,z:number)=>boolean):void;
   /** Material for a part of a character or item. Same colour, different look per skin. */
   /** `vertexColors`: the mesh carries its colours per vertex (merged parts); `color` is then white. */
   partMaterial(color: string | number, opts?: { emissive?: boolean; map?: THREE.Texture; transparent?: boolean; vertexColors?: boolean }): THREE.Material;

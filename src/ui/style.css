@@ -1029,3 +1029,23 @@ body {
   transform-origin: 0 0;
   pointer-events: none;
 }
+
+/* a town's need: a small picture tile breathing over a building or a townsperson */
+.vbubble.need .lf {
+  animation: need-breathe 1.5s ease-in-out infinite;
+}
+
+.need-img {
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+@keyframes need-breathe {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-9px) scale(1.07);
+  }
+}

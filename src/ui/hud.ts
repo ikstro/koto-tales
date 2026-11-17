@@ -442,6 +442,11 @@ export class Hud {
   private potPiece: Piece;
   private potShown = false;
   private potOn = false;
+  /** «Make it better» by a town building: the piece, its price tile and what it costs now (null: not offered). */
+  private upPiece: Piece;
+  private upCount: Counter;
+  private upShown = false;
+  private upPrice: number | null = null;
   private remoteOn = false;
   private remoteShown = false;
   private askShown = false;
@@ -450,6 +455,7 @@ export class Hud {
   private foodOn: 'food' | 'icecream' | null = null;
   private foodShown = false;
   private bubble: { el: HTMLDivElement; lit: HTMLImageElement[]; pic: Piece; shown: boolean } | null = null;
+  private needs: { el: HTMLDivElement; img: HTMLImageElement; shown: boolean; src: string }[] = [];
   private prompt: PromptKind | null = null;
   private kitItems: KitItem[] = [];
   private kitCells = new Map<string, { p: Piece; count: Counter | null; studs: HTMLElement[] }>();
@@ -654,6 +660,12 @@ export class Hud {
     this.askPiece.el.classList.add('prompt', 'hidden');
     this.potPiece = this.gAct.add('ask-pot', SIDE_X + 6, KIT_Y + 6, 'tile6-sh');
     this.potPiece.el.classList.add('prompt', 'hidden');
+    // a town building that can be made better: an arrow up with its price in coins (after every other piece of the slot)
+    this.upPiece = this.gAct.add('town-up' as SpriteName, SIDE_X + 6, KIT_Y + 6, 'tile6-sh');
+    this.upPiece.el.classList.add('prompt', 'hidden');
+    const upNum = div('kc', this.upPiece.pr);
+    upNum.style.cssText = 'left:-34px;top:14px;transform:scale(0.56)';
+    this.upCount = new Counter(new Piece(upNum, 'numtile', 0, 0, null));
     // food: an apple by the picnic, a cone by the ice-cream kiosk (after the note, before the fly piece)
     this.foodPiece = this.gAct.add('food' as SpriteName, SIDE_X + 6, KIT_Y + 6, 'tile6-sh');
     this.foodPiece.el.classList.add('prompt', 'hidden');
@@ -686,6 +698,7 @@ export class Hud {
     this.press(this.remotePiece, this.remotePiece.target(110), () => this.remoteShown && input.press('prompt:remote'), { ui: true });
     this.press(this.askPiece, this.askPiece.target(110), () => this.askShown && input.press('prompt:weather'), { ui: true });
     this.press(this.potPiece, this.potPiece.target(110), () => this.potShown && input.press('prompt:pot'), { ui: true });
+    this.press(this.upPiece, this.upPiece.target(110), () => this.upShown && input.press('prompt:upgrade'), { ui: true });
     this.press(this.foodPiece, this.foodPiece.target(110), () => this.foodShown && input.press('prompt:food'), { ui: true });
 
     // Taps outside an open fan / kit plate close it.
@@ -1654,6 +1667,14 @@ export class Hud {
     this.syncFly();
   }
 
+  /** The «better» piece by a town building that can be upgraded now: an arrow up and its price (null: none). */
+  setUpgrade(price: number | null): void {
+    if (price === this.upPrice) return;
+    this.upPrice = price;
+    if (price !== null) this.upCount.set(price, false);
+    this.syncFly();
+  }
+
   /** The food piece next to a picnic (an apple) or a working ice-cream kiosk (a cone): a tap, and the party eats. */
   setFood(kind: 'food' | 'icecream' | null): void {
     if (kind === this.foodOn) return;
@@ -1711,6 +1732,53 @@ export class Hud {
       this.askShown = ask;
       this.askPiece.el.classList.toggle('hidden', !ask);
       if (ask) this.askPiece.drop(0, 50);
+    }
+    const up = this.upPrice !== null && !ask && !pot && !this.noteOn && !this.flyOn && !this.remoteOn && !food && free;
+    if (up !== this.upShown) {
+      this.upShown = up;
+      this.upPiece.el.classList.toggle('hidden', !up);
+      if (up) this.upPiece.drop(0, 50);
+    }
+  }
+
+  /**
+   * Small picture bubbles over a town's buildings and people (screen px): what each is short of —
+   * a road, the hall, food — or what waits there (coins). Pinned to the world; a handful at most.
+   */
+  setNeeds(list: readonly { x: number; y: number; img: string }[]): void {
+    const k = this.gAct.s * 0.5;
+    for (let i = 0; i < Math.max(list.length, this.needs.length); i++) {
+      let n = this.needs[i];
+      const b = list[i];
+      if (!b) {
+        if (n.shown) {
+          n.el.style.display = 'none';
+          n.shown = false;
+        }
+        continue;
+      }
+      if (!n) {
+        const el = div('vbubble need', this.root);
+        this.root.insertBefore(el, this.root.firstChild);
+        const p = new Piece(el, 'sticker-on', 0, 0, 'sticker-sh');
+        const img = document.createElement('img');
+        img.className = 'stk-img need-img';
+        img.alt = '';
+        img.draggable = false;
+        img.style.top = `${-TOP - 46}px`;
+        p.pr.appendChild(img);
+        n = { el, img, shown: false, src: '' };
+        this.needs[i] = n;
+      }
+      if (!n.shown) {
+        n.el.style.display = '';
+        n.shown = true;
+      }
+      if (n.src !== b.img) {
+        n.src = b.img;
+        n.img.src = b.img;
+      }
+      n.el.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) scale(${k.toFixed(3)})`;
     }
   }
 

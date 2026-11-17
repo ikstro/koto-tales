@@ -1,198 +1,899 @@
-/** Town runtime: saved economy, visible neighbours and bounded local water/navigation. */
+/**
+ * The town's life (DESIGN.md «Town»). The rules are plain data in content/city.ts and
+ * content/townRoads.ts; this file shows them and lets the child touch them:
+ * - what stands by a road that leads to the hall works; the rest shows a picture of what it lacks;
+ * - townsfolk come by themselves into a free place of a house on the road, stroll along the road,
+ *   eat at the restaurant and leave coins in its jar;
+ * - the cook makes dishes from whatever the party put into the basket;
+ * - a tap on a building does one thing; the hall opens the town's book, the restaurant its basket.
+ * Only the town the party stands in lives; nothing is spent or earned while they are away.
+ */
 import * as THREE from 'three';
-import type { CharacterModel, ItemId } from '../contracts';
+import { RESTAURANT } from '../assets/city';
+import { BUILDINGS, type BuildingId } from '../content/buildings';
+import {
+  CITY, CITY_GARDENS, CITY_GARDEN_PRICE, CITY_MOST, CITY_PRICES, CITY_START, CITY_START_FOOD, PRODUCT_PRICES,
+  advanceJob, arrive, buyProduct, canUpgrade, collectJar, cookTakes, dishCount, finishMeal, isCity, isDish, nextDish,
+  newCityObject, pantrySize, places, reserveMeal, spend, startJob, townAt, transfer, upgrade, upgradePrice,
+  type CityKind, type CityObject, type CityThing, type Resident, type Town,
+} from '../content/city';
+import type { LineId } from '../content/lines';
+import { PRODUCTS } from '../content/recipes';
+import { roadState, route, spread, tileAt, tileCentre, touching, type RoadSite, type RoadState } from '../content/townRoads';
+import type { CharacterModel, ItemId, ModelAction } from '../contracts';
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
-import { BUILDINGS } from '../content/buildings';
-import { PRODUCTS, RECIPES } from '../content/recipes';
-import { ITEMS } from '../content/items';
-import { CITY, CITY_KINDS, CITY_PRICES, CITY_GARDEN_PRICE, CITY_START, PRODUCT_PRICES, TRADE_ITEMS, advanceEvent, advanceJob, barter, buyProduct, cancelEvent, cancelJob, finishMeal, isCity, isDish, launchEvent, newCityObject, offerEvent, reserveEvent, reserveMeal, spend, startJob, transfer, upgrade, type CityKind, type CityObject, type Resident } from '../content/city';
-import { fillWater, takeWater, waterNetworks, type WaterNode } from '../content/water';
-import { CityPlate, type CityChoice, type CityView } from '../ui/city';
-import { tappedInBox } from '../ui/worldTap';
-import { voice } from '../voice/voice';
-import type { LineId } from '../content/lines';
+import { TownPlate, type TownTile, type TownView } from '../ui/city';
+import type { SpriteName } from '../ui/hudSprites';
+import { tappedAt, tappedInBox } from '../ui/worldTap';
 import { sfx } from '../voice/sfx';
-import { writeSave } from './save';
-import { addToKit, owned, packAway, pushHud, selectedBuilding, standingWhere, working, type Standing } from './kit';
-import { playingSpeakers } from './kit';
-import { cityPath } from './cityPaths';
+import { voice } from '../voice/voice';
 import { setCitySafe } from './citySafety';
-import { updatePower } from './power';
+import { pushCarried } from './effects';
+import { addToKit, kitTaken, owned, pushHud, selectedBuilding, standingWhere, type Standing } from './kit';
+import { writeSave } from './save';
+import { debugLayTo, dropRoads, initTownRoads, redrawRoads, roadCell, roadTiles, roadsVersion, setWet, updateTownRoads, useRoads } from './townRoads';
 
-interface Actor { model:CharacterModel; pos:THREE.Vector3; path:[number,number][]; target:string; action:string }
-interface State { plate:CityPlate; tab:number; selected:string|null; actors:Map<number,Actor>; tick:number; nodes:WaterNode[]; nets:number[][]; roads:Standing[]; buildings:Standing[]; pipes:THREE.InstancedMesh; signature:string; ready:Set<string>; prompt:string; shown:number; food:Map<string,{dish:ItemId;root:THREE.Group}> }
-const states=new WeakMap<Ctx,State>();
-const image=(id:string)=>`${import.meta.env.BASE_URL}hud/${id}.png`;
-const say=(id:LineId)=>voice.say(id,{priority:6,interrupt:true});
-const door=(s:Standing)=>new THREE.Vector3(s.centre.x,s.rec.y,s.rec.z+s.card.size[1]+.7);
-const cityBuildings=()=>standingWhere(c=>isCity(c.id));
-const local=(ctx:Ctx,s:Standing)=>!!ctx.house && s.centre.distanceTo(ctx.house.centre)<CITY.radius;
+const SPEED = 1.6;
+/** How far a tap on a building is heard from, and how close the hero stands to make it better. */
+const TAP_REACH = 16;
+const COOKS = 2;
+const HUD = `${import.meta.env.BASE_URL}hud/`;
+/** What the hall sells, in the book's order. */
+const SHOP: readonly BuildingId[] = ['city_house', 'city_restaurant', 'city_well', 'city_tower', 'garden'];
 
-export function initCity(ctx:Ctx):void {
-  const placedIds=new Set(ctx.save.placed.flatMap(p=>p.uid?[p.uid]:[]));
-  ctx.save.city.packed=ctx.save.city.packed.filter(uid=>!placedIds.has(uid));
-  for(const o of Object.values(ctx.save.city.objects))if(!placedIds.has(o.uid)&&!ctx.save.city.packed.includes(o.uid))ctx.save.city.packed.push(o.uid);
-  for(const kind of CITY_KINDS)ctx.save.kit[kind]=Math.max(ctx.save.kit[kind]??0,ctx.save.city.packed.filter(uid=>ctx.save.city.objects[uid]?.kind===kind).length);
-  const pipes=new THREE.InstancedMesh(new THREE.CylinderGeometry(.065,.065,1,5),new THREE.MeshBasicMaterial({color:0x2f7fd6}),256);
-  pipes.count=0;pipes.frustumCulled=false;ctx.scene.add(pipes);
-  const state:State={plate:null!,tab:0,selected:null,actors:new Map(),tick:0,nodes:[],nets:[],roads:[],buildings:[],pipes,signature:'',ready:new Set(),prompt:'city_confirm',shown:0,food:new Map()};
-  state.plate=new CityPlate(on=>ctx.hud.onPause?.(on),tab=>{state.tab=tab;},()=>{events.emit('coins:changed',{coins:ctx.save.coins});pushHud(ctx);writeSave(ctx.save);sfx.play('click');});states.set(ctx,state);
-  // Put the neighbour models into the scene under the title so their shared shaders are prepared.
-  for(let i=0;i<CITY.residents+2;i++){
-    const race=(['elf','gnome','robot'] as const)[i%3];const model=ctx.models.character({kind:'parts',id:`${race}_1`});
-    model.root.visible=false;ctx.scene.add(model.root);state.actors.set(i+1,{model,pos:new THREE.Vector3(),path:[],target:'',action:''});
-  }
+type State = 'home' | 'come' | 'out' | 'stand' | 'back' | 'toEat' | 'eat';
+/** A townsperson as the game shows them (the save keeps only who they are, their home and their meal). */
+interface Mind {
+  state: State;
+  path: [number, number][];
+  wait: number;
+  pos: THREE.Vector3;
+  yaw: number;
+  action: ModelAction;
+  waved: boolean;
 }
-function object(ctx:Ctx,s:Standing):CityObject {
-  if(!s.rec.uid || !ctx.save.city.objects[s.rec.uid])s.rec.uid=newCityObject(ctx.save.city,s.card.id as CityKind).uid;
+
+let plate: TownPlate | null = null;
+let town: Town | null = null;
+/** The hall stands: the town is awake. */
+let awake = false;
+let sites: Standing[] = [];
+let roads: RoadState = { joined: new Set(), water: new Set(), wet: new Set(), live: new Set(), gate: new Map() };
+/** Each joined building's own tile of the live road. */
+const gates = new Map<string, number>();
+let seenRoads = -1;
+let dirty = true;
+let tick = 0;
+let arriveIn = 0;
+const minds = new Map<number, Mind>();
+const folk: CharacterModel[] = [];
+const cooks: CharacterModel[] = [];
+const cookAction: ModelAction[] = [];
+const counters = new Map<string, { sig: string; root: THREE.Group }>();
+/** The restaurant whose basket is open: its cook waits until the child is done. */
+let basket: string | null = null;
+let gave = false;
+let bookTab = 0;
+let chosen: BuildingId | null = null;
+let needs: { at: THREE.Vector3; img: string; d: number }[] = [];
+let lastChat = -1e9;
+let needsShown = false;
+const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+/** Each tile's walking spot, worked out again after every change. */
+const spots = new Map<number, [number, number]>();
+let theCtx: Ctx | null = null;
+
+const say = (id: LineId) => voice.say(id, { priority: 6, interrupt: true });
+/** A word in passing: never over another line, and not too often. */
+function chat(id: LineId): void {
+  if (performance.now() - lastChat < 14000 || voice.isSpeaking()) return;
+  lastChat = performance.now();
+  voice.say(id, { priority: 2 });
+}
+const woman = (r: Resident): boolean => r.look % 2 === 1;
+const line = (base: 'town_hello' | 'town_arrive' | 'town_hungry' | 'town_yum' | 'town_home', r: Resident): LineId => `${base}_${woman(r) ? 'f' : 'm'}` as LineId;
+
+function object(ctx: Ctx, s: Standing): CityObject {
+  if (!s.rec.uid || !ctx.save.city.objects[s.rec.uid]) s.rec.uid = newCityObject(ctx.save.city, s.card.id as CityThing).uid;
   return ctx.save.city.objects[s.rec.uid];
 }
-function buyBuilding(ctx:Ctx,id:CityKind):boolean {
-  const city=ctx.save.city;
-  if(id==='city_hall' || Object.values(city.objects).length+CITY_KINDS.reduce((n,k)=>n+(ctx.save.kit[k]??0),0)>=128)return false;
-  if(id==='city_house' && owned(ctx,id)>=3)return false;
-  if(!spend(ctx.save,CITY_PRICES[id]))return false;
-  addToKit(ctx,id);return true;
+const doorOf = (s: Standing): [number, number] => [s.centre.x, s.rec.z + s.card.size[1] + 0.55];
+const at = (s: Standing, p: readonly [number, number, number], out = new THREE.Vector3()): THREE.Vector3 => out.set(s.centre.x + p[0], s.centre.y + p[1], s.centre.z + p[2]);
+const jarOf = (s: Standing, out = new THREE.Vector3()): THREE.Vector3 => at(s, RESTAURANT.jar, out);
+const ground = (ctx: Ctx, x: number, z: number): number => ctx.world.groundHeight(Math.floor(x), Math.floor(z)) + (roadCell(Math.floor(x), Math.floor(z)) ? 0.09 : 0);
+const near = (ctx: Ctx, p: THREE.Vector3, d: number): boolean => Math.hypot(p.x - ctx.player.pos.x, p.z - ctx.player.pos.z) < d;
+const joined = (s: Standing): boolean => awake && !!s.rec.uid && roads.joined.has(s.rec.uid);
+const siteOf = (uid: string): Standing | undefined => sites.find((s) => s.rec.uid === uid);
+
+export function initCity(ctx: Ctx): void {
+  const city = ctx.save.city;
+  const placed = new Set(ctx.save.placed.flatMap((p) => (p.uid ? [p.uid] : [])));
+  city.packed = city.packed.filter((uid) => !placed.has(uid));
+  for (const o of Object.values(city.objects)) if (!placed.has(o.uid) && !city.packed.includes(o.uid)) city.packed.push(o.uid);
+  // every packed instance has its piece in the box
+  for (const kind of Object.keys(CITY_PRICES) as CityKind[]) {
+    if (kind === 'city_road') continue;
+    const n = city.packed.filter((uid) => city.objects[uid]?.kind === kind).length;
+    if (n > (ctx.save.kit[kind] ?? 0)) ctx.save.kit[kind] = n;
+  }
+  initTownRoads(ctx);
+  plate = new TownPlate(ctx.hud.root.parentElement ?? document.body);
+  plate.onClose = () => closed(ctx);
+  // the townsfolk stand in the scene from the start, hidden, so their shaders are built under the title
+  const hidden = (id: string): CharacterModel => {
+    const model = ctx.models.character({ kind: 'parts', id });
+    model.root.visible = false;
+    ctx.scene.add(model.root);
+    return model;
+  };
+  for (let i = 0; i < CITY.looks; i++) folk.push(hidden(`town_${i}`));
+  for (let i = 0; i < COOKS; i++) {
+    cooks.push(hidden('town_cook'));
+    cookAction.push('idle');
+  }
+  const moved = () => {
+    dirty = true;
+    redrawRoads();
+    if (town) dropRoads(ctx, (x, z) => kitTaken(ctx, x, z));
+  };
+  events.on('building:placed', moved);
+  events.on('building:folded', moved);
 }
-function invite(ctx:Ctx,s:State,o:CityObject):boolean {
-  const home=s.buildings.find(b=>b.rec.uid===o.uid);
-  if(!home || !s.ready.has(o.uid) || !working(home) || ctx.save.city.residents.length>=CITY.residents || ctx.save.city.residents.filter(r=>r.home===o.uid).length>=2+o.level)return false;
-  const net=s.nets.find(net=>net.some(i=>s.nodes[i].uid===o.uid));
-  if(!net||!net.some(i=>s.nodes[i].water>0)){say('city_need_water');return false;}
-  const id=ctx.save.city.residents.length+1;ctx.save.city.residents.push({id,home:o.uid,race:(['elf','gnome','robot'] as const)[(id-1)%3],hunger:CITY.mealSeconds,meal:null});
-  const a=s.actors.get(id)!;a.pos.copy(door(home));a.target='';a.model.root.position.copy(a.pos);say('city_invite');return true;
+
+// ─── the town the party is in ───────────────────────────────────────────────
+
+function hideAll(ctx: Ctx): void {
+  for (const m of folk) m.root.visible = false;
+  for (const m of cooks) m.root.visible = false;
+  for (const c of counters.values()) c.root.removeFromParent();
+  counters.clear();
+  if (needsShown) {
+    ctx.hud.setNeeds([]);
+    needsShown = false;
+  }
+  ctx.hud.setUpgrade(null);
 }
-function choices(ctx:Ctx,s:State):CityView {
-  const inv=ctx.save.inv,city=ctx.save.city;const building=s.buildings.find(b=>b.rec.uid===s.selected);const o=building&&object(ctx,building);
-  const rows:CityChoice[]=[];
-  const add=(key:string,img:string,count:number,title:string,run:()=>boolean|void,disabled=false,line:LineId='city_confirm')=>rows.push({key,image:img,count,title,run:()=>{const result=run();if(result===false){const net=o&&s.nets.find(net=>net.some(i=>s.nodes[i].uid===o.uid));say(o&&!s.ready.has(o.uid)?'city_need_path':building&&!working(building)?'city_need_power':o&&net&&!net.some(i=>s.nodes[i].water>0)?'city_need_water':'city_no');}return result;},disabled,line:()=>say(line)});
-  const itemImg=(id:ItemId)=>ctx.portraits.items[id]||image(`item-${id}`);
-  if(s.tab===0){
-    if(o && o.kind!=='city_hall'){
-      if(o.kind==='city_house')add('invite',image('b-city_house'),city.residents.filter(r=>r.home===o.uid).length,'Запросити сусіда',()=>invite(ctx,s,o),false,'first_city_house');
-      if(['city_house','city_dining','city_kitchen','city_tower'].includes(o.kind))add('upgrade',image('coin'),30*(o.level+1),'Покращити',()=>upgrade(ctx.save,o),o.level>=2 || ctx.save.coins<30*(o.level+1));
-      if(o.kind==='city_kitchen' || o.kind==='city_dining'){
-        const accepted=o.kind==='city_kitchen'?PRODUCTS:(Object.keys(inv) as ItemId[]).filter(isDish);
-        for(const id of accepted)if((inv[id]??0)>0)add(`in-${id}`,itemImg(id),inv[id]??0,`Передати: ${ITEMS[id].name}`,()=>transfer(inv,o.stock,id,1,CITY.capacity+o.level*12-(o.job?3:0)),false,o.kind==='city_kitchen'?'city_confirm':'city_need_food');
-        for(const id of Object.keys(o.stock) as ItemId[])if((o.stock[id]??0)>0)add(`out-${id}`,itemImg(id),o.stock[id]??0,`Забрати: ${ITEMS[id].name}`,()=>transfer(o.stock,inv,id,1,1000000));
-        if(o.kind==='city_kitchen'){
-          for(const r of Object.values(RECIPES)){
-            add(`cook-${r.id}`,itemImg(r.dish),3,ITEMS[r.dish].name,()=>startJob(o,r),!!o.job || r.needs.some(id=>(o.stock[id]??0)<r.needs.filter(x=>x===id).length),r.line);
-            rows[rows.length-1].needs=[...new Set(r.needs)].map(id=>({image:itemImg(id),count:r.needs.filter(x=>x===id).length}));
-          }
-          if(o.job)add('cancel-job',image('close'),Math.ceil(o.job.left),'Скасувати приготування',()=>cancelJob(o));
-        }
+
+function enter(ctx: Ctx, t: Town | null): void {
+  town = t;
+  minds.clear();
+  sites = [];
+  gates.clear();
+  awake = false;
+  hideAll(ctx);
+  useRoads(ctx, t, false);
+  if (!t) {
+    setCitySafe([]);
+    return;
+  }
+  // a tile an older town left under a building gives way
+  dropRoads(ctx, (x, z) => kitTaken(ctx, x, z));
+  dirty = true;
+  arriveIn = t.residents.length ? CITY.arrive : 4;
+  if (!ctx.save.said.includes('city_changed')) {
+    ctx.save.said.push('city_changed');
+    voice.say('city_changed', { priority: 5 });
+  }
+}
+
+/** Once a second and after every change: what is joined, where the water runs, what each building shows. */
+function rebuild(ctx: Ctx): void {
+  const t = town!;
+  dirty = false;
+  seenRoads = roadsVersion();
+  theCtx = ctx;
+  spots.clear();
+  sites = standingWhere((c) => isCity(c.id)).filter((s) => Math.hypot(s.centre.x - t.x, s.centre.z - t.z) <= CITY.radius + 4);
+  awake = !!t.hall && sites.some((s) => s.rec.uid === t.hall);
+  useRoads(ctx, t, awake);
+  const tiles = roadTiles();
+  const list: RoadSite[] = sites.map((s) => {
+    const o = object(ctx, s);
+    return { uid: o.uid, kind: o.kind, level: o.level, rect: { x0: s.rec.x, z0: s.rec.z, x1: s.rec.x + s.card.size[0], z1: s.rec.z + s.card.size[1] }, door: doorOf(s) };
+  });
+  roads = roadState(tiles, list, awake ? t.hall : null);
+  gates.clear();
+  for (const site of list) {
+    const gate = touching(tiles, site.rect, site.door[0], site.door[1]).find((k) => roads.live.has(k));
+    if (gate !== undefined) gates.set(site.uid, gate);
+  }
+  setWet(roads.wet);
+  setCitySafe(sites.filter((s) => s.card.id === 'city_hall' || (joined(s) && (s.card.id === 'city_house' || s.card.id === 'city_restaurant'))).map((s) => s.centre));
+  for (const s of sites) {
+    const o = object(ctx, s);
+    const atHome = t.residents.filter((r) => r.home === o.uid && (minds.get(r.id)?.state ?? 'home') === 'home').length;
+    s.extra.level = o.level;
+    s.extra.town = { joined: joined(s), water: roads.water.has(o.uid), lit: joined(s) ? atHome : 0, dishes: dishCount(o), jar: o.jar, cooking: !!o.job };
+    if (o.kind === 'city_tower') s.extra.waterFill = roads.water.has(o.uid) ? 1 : 0;
+  }
+  showCounters(ctx);
+  findNeeds(ctx);
+}
+
+/** The ready portions stand on the restaurant's counter, as their real models. */
+function showCounters(ctx: Ctx): void {
+  for (const [uid, c] of counters) {
+    if (siteOf(uid)) continue;
+    c.root.removeFromParent();
+    counters.delete(uid);
+  }
+  for (const s of sites) {
+    if (s.card.id !== 'city_restaurant') continue;
+    const o = object(ctx, s);
+    const dishes: ItemId[] = [];
+    for (const id of Object.keys(o.stock) as ItemId[]) if (isDish(id)) for (let n = 0; n < (o.stock[id] ?? 0) && dishes.length < RESTAURANT.counter.length; n++) dishes.push(id);
+    const sig = `${s.rec.x},${s.rec.z}:${dishes.join(',')}`;
+    const old = counters.get(o.uid);
+    if (old?.sig === sig) continue;
+    old?.root.removeFromParent();
+    const root = new THREE.Group();
+    dishes.forEach((id, i) => {
+      const item = ctx.models.item(id);
+      item.position.set(...RESTAURANT.counter[i]);
+      item.scale.multiplyScalar(0.7);
+      root.add(item);
+    });
+    root.position.copy(s.centre);
+    ctx.scene.add(root);
+    counters.set(o.uid, { sig, root });
+  }
+}
+
+/** What each building and townsperson is short of, as picture bubbles (the nearest few are shown). */
+function findNeeds(ctx: Ctx): void {
+  const t = town!;
+  needs = [];
+  const roof = (s: Standing) => new THREE.Vector3(s.centre.x, s.centre.y + (s.card.id === 'city_well' ? 2.4 : 3.6), s.centre.z);
+  for (const s of sites) {
+    const o = object(ctx, s);
+    if (o.kind === 'city_hall') continue;
+    if (!awake) needs.push({ at: roof(s), img: `${HUD}b-city_hall.png`, d: 0 });
+    else if (!roads.joined.has(o.uid)) needs.push({ at: roof(s), img: `${HUD}b-city_road.png`, d: 0 });
+    else if (o.kind === 'city_restaurant') {
+      if (o.jar >= CITY.jarShow) needs.push({ at: jarOf(s).setY(s.centre.y + 1.5), img: `${HUD}coin.png`, d: 0 });
+      if (!dishCount(o) && !o.job && !nextDish(o.stock)) needs.push({ at: roof(s), img: ctx.portraits.items.carrot, d: 0 });
+    }
+  }
+  // hungry people out in the street with nowhere to eat: a plate over two heads at most
+  let hungry = 0;
+  for (const r of t.residents) {
+    const m = minds.get(r.id);
+    if (hungry >= 2 || !m || m.state === 'home' || r.meal || r.hunger < CITY.mealSeconds) continue;
+    hungry++;
+    needs.push({ at: m.pos, img: ctx.portraits.items.borscht, d: -1 });
+  }
+}
+
+function pushNeeds(ctx: Ctx): void {
+  const p = ctx.player.pos;
+  const out: { x: number; y: number; img: string }[] = [];
+  for (const n of needs) n.d = Math.hypot(n.at.x - p.x, n.at.z - p.z);
+  for (const n of [...needs].sort((a, b) => a.d - b.d)) {
+    if (out.length >= 6 || n.d > 26) break;
+    // a person's bubble rides over their head
+    tmp.copy(n.at);
+    if (n.at.y < p.y + 2.2 && n.img !== `${HUD}coin.png`) tmp.y += 2.3;
+    tmp.project(ctx.camera);
+    if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) continue;
+    out.push({ x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight, img: n.img });
+  }
+  if (!out.length && !needsShown) return;
+  needsShown = out.length > 0;
+  ctx.hud.setNeeds(out);
+}
+
+// ─── the economy, once a second ─────────────────────────────────────────────
+
+function second(ctx: Ctx): void {
+  const t = town!;
+  const restaurants = sites.filter((s) => s.card.id === 'city_restaurant' && joined(s));
+  for (const s of restaurants) {
+    const o = object(ctx, s);
+    if (basket !== o.uid) startJob(o);
+    const dish = advanceJob(o, 1);
+    if (dish) {
+      dirty = true;
+      if (near(ctx, s.centre, 14)) {
+        sfx.play('clink');
+        chat('city_cooked');
       }
-      add('hall',image('b-city_hall'),0,'Каталог містечка',()=>{s.selected=null;});
-      add('pack',image('fold'),1,'У набір',()=>{packAway(ctx,building!);s.plate.close();return true;},false,o.kind==='city_tower'?'first_city_tower':'city_confirm');
-    }else {
-      for(const id of CITY_KINDS.filter(id=>id!=='city_hall')){add(id,image(`b-${id}`),owned(ctx,id),BUILDINGS[id].name,()=>buyBuilding(ctx,id),ctx.save.coins<CITY_PRICES[id]);rows[rows.length-1].needs=[{image:image('coin'),count:CITY_PRICES[id]}];}
-      add('garden',image('b-garden'),owned(ctx,'garden'),'Грядка',()=>{if(owned(ctx,'garden')>=12||!spend(ctx.save,CITY_GARDEN_PRICE))return false;addToKit(ctx,'garden');return true;},owned(ctx,'garden')>=12||ctx.save.coins<CITY_GARDEN_PRICE,'first_garden');
-      rows[rows.length-1].needs=[{image:image('coin'),count:CITY_GARDEN_PRICE}];
     }
-  }else if(s.tab===1){for(const id of PRODUCTS){add(id,itemImg(id),1,`Купити: ${ITEMS[id].name}`,()=>buyProduct(ctx.save,id),ctx.save.coins<PRODUCT_PRICES[id]);rows[rows.length-1].needs=[{image:image('coin'),count:PRODUCT_PRICES[id]}];}}
-  else if(s.tab===2){for(const id of TRADE_ITEMS)if((inv[id]??0)>0)for(const product of PRODUCTS){add(`${id}-${product}`,itemImg(product),1,`${ITEMS[id].name} → ${ITEMS[product].name}`,()=>barter(ctx.save,id,product));rows[rows.length-1].needs=[{image:itemImg(id),count:1}];}}
-  else if(s.tab===3){
-    const e=city.event;
-    if(e){
-      add('reserve',itemImg(e.dish),e.need-e.reserved,'Передати страви для свята',()=>reserveEvent(ctx.save),e.phase!=='prepare','city_need_food');
-      add('start',image('ok'),e.kind==='music'?12:0,'Почати',()=>launchEvent(ctx.save,eventReady(s,e.kind)),e.phase!=='prepare' || e.reserved<e.need,'city_confirm');
-      if(e.phase==='prepare')add('cancel-event',image('close'),e.reserved,'Повернути страви',()=>cancelEvent(ctx.save));
-    }else{
-      const dishes=new Set<ItemId>();for(const id of Object.keys(inv) as ItemId[])if(isDish(id)&&(inv[id]??0)>0)dishes.add(id);
-      for(const r of Object.values(RECIPES))if(ctx.save.recipes.includes(r.id))dishes.add(r.dish);
-      for(const dish of dishes)for(const kind of ['lunch','music'] as const){const n=3+(city.eventsDone%4)*3;add(`${kind}-${dish}`,image(kind==='music'?'b-djconsole':'b-city_dining'),n,kind==='lunch'?'Обід для гостей':'Музичне свято',()=>offerEvent(city,kind,dish),false,kind==='music'?'city_done':'city_meal');rows[rows.length-1].needs=[{image:itemImg(dish),count:n},...(kind==='music'?[{image:image('coin'),count:12}]:[])];}
+  }
+  for (const r of t.residents) {
+    const home = siteOf(r.home);
+    if (!home || !joined(home)) continue;
+    r.hunger = Math.min(CITY.mealSeconds, r.hunger + 1);
+    if (r.meal || r.hunger < CITY.mealSeconds) continue;
+    for (const s of restaurants) {
+      if (!reserveMeal(t, r, object(ctx, s))) continue;
+      dirty = true;
+      break;
     }
-  }else{
-    for(const b of s.buildings.filter(b=>['city_house','city_dining','city_kitchen','city_well','city_tower'].includes(b.card.id)))add(b.rec.uid!,image(b.card.sprite),Math.floor(object(ctx,b).water),b.card.name,()=>{s.selected=b.rec.uid!;s.tab=0;},false,b.card.firstLine);
   }
-  return {tabs:[{image:image('b-city_hall'),title:'Будівлі'},{image:itemImg('carrot'),title:'Продукти'},{image:itemImg('crystal_blue'),title:'Обмін'},{image:image('b-djconsole'),title:'Події'},{image:image('b-city_tower'),title:'Місто'}],choices:rows,status:[{image:image('coin'),count:ctx.save.coins},{image:image('b-city_house'),count:city.residents.length},{image:image('b-city_tower'),count:Math.floor(s.nodes.reduce((n,x)=>n+x.water,0))},...(city.event?[{image:itemImg(city.event.dish),count:city.event.phase==='running'?Math.ceil(city.event.left):city.event.need-city.event.reserved}]:[])]};
-}
-function eventReady(s:State,kind:'lunch'|'music'):boolean {
-  const dining=s.buildings.find(b=>b.card.id==='city_dining'&&s.ready.has(b.rec.uid!));
-  return !!dining && (kind==='lunch'||playingSpeakers().some(sp=>sp.centre.distanceTo(dining.centre)<sp.dance));
-}
-function rebuild(ctx:Ctx,s:State):void {
-  s.buildings=cityBuildings().filter(b=>local(ctx,b));s.roads=s.buildings.filter(b=>b.card.id==='city_road');
-  for(const b of s.buildings)object(ctx,b);
-  const sig=ctx.save.placed.map(b=>`${b.uid??b.id}:${b.x},${b.z}`).join('|');
-  if(sig!==s.signature){s.signature=sig;s.ready.clear();for(const a of s.actors.values()){a.path=[];a.target='';}}
-  const hall=s.buildings.find(b=>b.card.id==='city_hall');
-  if(hall){
-    // One bounded route search per second; placement changes invalidate the previous routes.
-    const candidates=s.buildings.filter(b=>b.card.id!=='city_road'&&!s.ready.has(b.rec.uid!));
-    const pending=candidates[s.shown++%Math.max(1,candidates.length)];
-    if(pending && cityPath(ctx.world,door(hall),door(pending),ctx.house!.centre,(x,z)=>s.roads.some(r=>x>=r.rec.x&&x<r.rec.x+2&&z>=r.rec.z&&z<r.rec.z+2)))s.ready.add(pending.rec.uid!);
-  }
-  setCitySafe(s.buildings.filter(b=>['city_hall','city_house','city_dining'].includes(b.card.id)).map(b=>b.centre));
-  s.nodes=s.buildings.filter(b=>!['city_hall','city_road'].includes(b.card.id)).map(b=>{const o=object(ctx,b);return {uid:o.uid,x:b.centre.x,z:b.centre.z,source:o.kind==='city_well',powered:working(b),capacity:o.kind==='city_tower'?60+30*o.level:0,water:o.water};});
-  s.nets=waterNetworks(s.nodes);
-  for(const net of s.nets)fillWater(s.nodes,net,1);
-  for(const b of s.buildings){
-    const o=object(ctx,b),net=s.nets.find(net=>net.some(i=>s.nodes[i].uid===o.uid));
-    if(net && o.kind==='city_house')takeWater(s.nodes,net,.04*ctx.save.city.residents.filter(r=>r.home===o.uid).length);
-    if(o.kind==='city_kitchen'&&net&&advanceJob(o,1,working(b),()=>takeWater(s.nodes,net,3))){say('city_cooked');for(const r of Object.values(RECIPES))if((o.stock[r.dish]??0)>0&&!ctx.save.recipes.includes(r.id))ctx.save.recipes.push(r.id);}
-    b.extra.level=o.level;b.extra.waterFill=o.water/(60+o.level*30);
-  }
-  for(const n of s.nodes){ctx.save.city.objects[n.uid].water=n.water;const b=s.buildings.find(b=>b.rec.uid===n.uid);if(b)b.extra.waterFill=n.capacity?n.water/n.capacity:0;}
-  const mat=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0);let count=0;
-  for(const net of s.nets)for(let k=1;k<net.length && count<256;k++){
-    const a=s.nodes[net[k]];let best=net[0],dist=Infinity;
-    for(let j=0;j<k;j++){const b=s.nodes[net[j]],d=Math.hypot(a.x-b.x,a.z-b.z);if(d<dist&&d<=CITY.reach){dist=d;best=net[j];}}
-    if(!Number.isFinite(dist))continue;const b=s.nodes[best];const start=new THREE.Vector3(a.x,ctx.world.groundHeight(Math.floor(a.x),Math.floor(a.z))+.25,a.z),end=new THREE.Vector3(b.x,ctx.world.groundHeight(Math.floor(b.x),Math.floor(b.z))+.25,b.z);const delta=end.clone().sub(start);q.setFromUnitVectors(up,delta.clone().normalize());mat.compose(start.add(end).multiplyScalar(.5),q,new THREE.Vector3(1,delta.length(),1));s.pipes.setMatrixAt(count++,mat);
-  }
-  s.pipes.count=count;s.pipes.instanceMatrix.needsUpdate=true;
-  for(const [uid,food] of s.food)if(!s.buildings.some(b=>b.rec.uid===uid)){food.root.removeFromParent();s.food.delete(uid);}
-  for(const b of s.buildings.filter(b=>b.card.id==='city_dining')){
-    const o=object(ctx,b);const meal=ctx.save.city.residents.find(r=>r.meal?.dining===o.uid)?.meal;
-    const dish=meal?.dish??(Object.keys(o.stock) as ItemId[]).find(id=>isDish(id)&&(o.stock[id]??0)>0)??(ctx.save.city.event?.phase==='running'?ctx.save.city.event.dish:undefined);
-    let food=s.food.get(o.uid);
-    if(food?.dish!==dish){food?.root.removeFromParent();s.food.delete(o.uid);if(dish){const root=new THREE.Group();for(const x of [-1,1]){const item=ctx.models.item(dish);item.position.set(x,1.05,0);root.add(item);}root.position.copy(b.centre);ctx.scene.add(root);food={dish,root};s.food.set(o.uid,food);}}
-    if(food)food.root.visible=!!dish;
+  // someone new for a house with a free place
+  const free = sites.find((s) => {
+    if (s.card.id !== 'city_house' || !joined(s)) return false;
+    const o = object(ctx, s);
+    return t.residents.filter((r) => r.home === o.uid).length < places(o, roads.water.has(o.uid));
+  });
+  if (free && t.residents.length < CITY.residents) {
+    arriveIn -= 1;
+    if (arriveIn <= 0) {
+      const r = arrive(t, object(ctx, free), true);
+      arriveIn = CITY.arrive;
+      if (r) welcome(ctx, r, free);
+    }
   }
 }
-function residents(ctx:Ctx,s:State,dt:number):void {
-  let planned=false;
-  const event=ctx.save.city.event,venue=event?.phase==='running'?s.buildings.find(b=>b.card.id==='city_dining'):null;
-  const visitors:Resident[]=venue&&event?[7,8].map(id=>({id,home:'',race:'gnome',hunger:0,meal:{dining:venue.rec.uid!,dish:event.dish,left:30}})):[];
-  for(const r of [...ctx.save.city.residents,...visitors]){
-    const a=s.actors.get(r.id);if(!a)continue;
-    const home=s.buildings.find(b=>b.rec.uid===r.home),dining=r.meal?s.buildings.find(b=>b.rec.uid===r.meal!.dining):null;
-    a.model.root.visible=true;
-    if(!a.pos.lengthSq())a.pos.copy(home?door(home):ctx.house!.centre.clone().add(new THREE.Vector3(0,0,8)));
-    const seat=r.id>6?r.id-7:r.meal?.seat??0;
-    const destination=dining?dining.centre.clone().add(new THREE.Vector3(seat%2===0?-1:1,0,seat<2?1:-1)):home?door(home):ctx.house!.centre.clone().add(new THREE.Vector3(0,0,8));
-    const target=`${destination.x},${destination.z}`;
-    if(a.target!==target){if(planned)continue;planned=true;a.target=target;a.path=cityPath(ctx.world,a.pos,destination,ctx.house!.centre,(x,z)=>s.roads.some(r=>x>=r.rec.x&&x<r.rec.x+2&&z>=r.rec.z&&z<r.rec.z+2))??[];}
-    let speed=0;const next=a.path[0];
-    if(next){const dx=next[0]-a.pos.x,dz=next[1]-a.pos.z,d=Math.hypot(dx,dz);if(d<.12)a.path.shift();else{const step=Math.min(d,dt*1.7);a.pos.x+=dx/d*step;a.pos.z+=dz/d*step;a.pos.y=ctx.world.groundHeight(Math.floor(a.pos.x),Math.floor(a.pos.z));a.model.root.rotation.y=Math.atan2(dx,dz);speed=1.7;}}
-    const arrived=Math.hypot(a.pos.x-destination.x,a.pos.z-destination.z)<1.2;
-    const action=ctx.save.city.event?.phase==='running'&&arrived?'dance':r.meal&&arrived?'eat':'idle';
-    if(action!==a.action){a.model.play(action);a.action=action;}
-    a.model.root.position.copy(a.pos);if(action==='eat')a.model.root.position.y+=.5;a.model.update(dt,speed);
-    if(r.id<=6 && r.meal && dining && arrived){r.meal.left=Math.max(0,r.meal.left-dt);if(!r.meal.left){const n=finishMeal(ctx.save,r);if(n){events.emit('coins:changed',{coins:ctx.save.coins});ctx.effects.coinBurst(a.pos,Math.min(n,5));}a.target='';}}
+
+/** A newcomer walks in from the far end of the road. */
+function welcome(ctx: Ctx, r: Resident, home: Standing): void {
+  const tiles = roadTiles();
+  const hall = town!.hall ? gates.get(town!.hall) : undefined;
+  const gate = gates.get(r.home);
+  let from = gate;
+  if (hall !== undefined) {
+    let far = -1;
+    for (const [k, d] of spread(tiles, [hall])) {
+      if (d <= far) continue;
+      far = d;
+      from = k;
+    }
+  }
+  const m = mind(ctx, r, home);
+  const path = from !== undefined && gate !== undefined ? way(from, gate, doorOf(home)) : null;
+  if (from !== undefined && path) {
+    const [x, z] = tileCentre(from);
+    m.pos.set(x, ground(ctx, x, z), z);
+    m.path = path;
+    m.state = 'come';
+  }
+  dirty = true;
+  if (near(ctx, m.pos, 30)) {
+    sfx.play('door', { volume: 0.6 });
+    chat(line('town_arrive', r));
   }
 }
-export function updateCity(ctx:Ctx,dt:number):void {
-  const s=states.get(ctx);if(!s||!ctx.playing||!ctx.player||ctx.sleeping||ctx.napping||document.hidden)return;
-  if(!ctx.save.city.unlocked && ctx.save.tales.done.includes('fish') && owned(ctx,'windmill')>0){
-    ctx.save.city.unlocked=true;for(const [id,n] of Object.entries(CITY_START))addToKit(ctx,id as CityKind,n);
-    for(const id of ['carrot','potato','apple'] as const)ctx.save.inv[id]=(ctx.save.inv[id]??0)+4;
-    say('city_ready');writeSave(ctx.save);
+
+// ─── townsfolk ──────────────────────────────────────────────────────────────
+
+function mind(ctx: Ctx, r: Resident, home: Standing): Mind {
+  let m = minds.get(r.id);
+  if (!m) {
+    const [x, z] = doorOf(home);
+    m = { state: 'home', path: [], wait: 3 + ((r.id * 7) % 11), pos: new THREE.Vector3(x, ground(ctx, x, z), z), yaw: 0, action: 'idle', waved: false };
+    minds.set(r.id, m);
   }
-  if(!ctx.save.city.unlocked)return;
-  const near=ctx.player.pos.distanceTo(ctx.house!.centre)<CITY.radius+10;
-  s.pipes.visible=near;for(const f of s.food.values())f.root.visible=near;for(const [id,a] of s.actors)a.model.root.visible=near&&(ctx.save.city.residents.some(r=>r.id===id)||id>6&&ctx.save.city.event?.phase==='running');
-  if(!near)return;
-  s.tick+=dt;
-  if(s.tick>=1){s.tick-=1;rebuild(ctx,s);
-    for(const r of ctx.save.city.residents){r.hunger=Math.min(CITY.mealSeconds,r.hunger+1);if(!r.meal){const d=s.buildings.find(b=>b.card.id==='city_dining'&&s.ready.has(b.rec.uid!));if(d)reserveMeal(ctx.save.city,r,object(ctx,d));}}
-    const e=ctx.save.city.event;if(e&&advanceEvent(ctx.save,1,eventReady(s,e.kind))){events.emit('coins:changed',{coins:ctx.save.coins});say('city_done');ctx.effects.coinBurst(ctx.player.pos,8);}
-  }
-  residents(ctx,s,dt);
-  if(ctx.input.taps.length&&!selectedBuilding()&&!s.plate.isOpen)for(const b of s.buildings){if(b.model&&b.centre.distanceTo(ctx.player.pos)<12&&tappedInBox(ctx,new THREE.Box3().setFromObject(b.model.root))){
-    s.selected=b.rec.uid??null;s.tab=0;s.plate.open(()=>choices(ctx,s));say(b.card.firstLine??'city_confirm');break;
-  }}
+  return m;
 }
-export function cityDebug(ctx:Ctx){const s=states.get(ctx);return {save:ctx.save.city,ready:[...(s?.ready??[])],open:(uid:string|null=null)=>{if(s){s.selected=uid;s.tab=0;s.plate.open(()=>choices(ctx,s));}},step:import.meta.env.DEV?(seconds:number)=>{for(let t=0;t<Math.min(300,seconds);t+=.05){updatePower(ctx,.05);updateCity(ctx,.05);}}:undefined,buildings:s?.buildings.map(b=>({id:b.card.id,uid:b.rec.uid,pos:b.centre.toArray(),powered:working(b)})),water:s?.nodes};}
+
+/** Keeps to the right of the road, so people coming the other way pass by. */
+function lane(points: [number, number][]): [number, number][] {
+  return points.map(([x, z], i) => {
+    const a = points[Math.max(0, i - 1)];
+    const b = points[Math.min(points.length - 1, i + 1)];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const d = Math.hypot(dx, dz) || 1;
+    return [x - (dz / d) * 0.42, z + (dx / d) * 0.42];
+  });
+}
+
+/** Where people walk on a tile: the middle of its paved part (a tile may run half under a building's edge). */
+function spotOf(key: number): [number, number] {
+  let spot = spots.get(key);
+  if (!spot) {
+    const [cx, cz] = tileCentre(key);
+    let x = 0;
+    let z = 0;
+    let n = 0;
+    for (const dx of [-0.5, 0.5]) {
+      for (const dz of [-0.5, 0.5]) {
+        if (theCtx && kitTaken(theCtx, Math.floor(cx + dx), Math.floor(cz + dz))) continue;
+        x += cx + dx;
+        z += cz + dz;
+        n++;
+      }
+    }
+    spot = n ? [x / n, z / n] : [cx, cz];
+    spots.set(key, spot);
+  }
+  return spot;
+}
+
+/** Along the road from one tile to another, then the last steps to `end`. */
+function way(from: number, to: number, end: [number, number]): [number, number][] | null {
+  const r = route(roadTiles(), from, to);
+  return r ? [...lane(r.map(spotOf)), end] : null;
+}
+
+/** From where they stand now: onto the road at the nearest of their tiles, then along it. */
+function wayFrom(m: Mind, fallback: number, to: number, end: [number, number]): [number, number][] | null {
+  const here = tileAt(m.pos.x, m.pos.z);
+  return way(roads.live.has(here) ? here : fallback, to, end);
+}
+
+function step(ctx: Ctx, m: Mind, dt: number): boolean {
+  const next = m.path[0];
+  if (!next) return true;
+  const dx = next[0] - m.pos.x;
+  const dz = next[1] - m.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.12) {
+    m.path.shift();
+    return m.path.length === 0;
+  }
+  const s = Math.min(d, dt * SPEED);
+  m.pos.x += (dx / d) * s;
+  m.pos.z += (dz / d) * s;
+  m.pos.y += (ground(ctx, m.pos.x, m.pos.z) - m.pos.y) * Math.min(1, dt * 12);
+  m.yaw = Math.atan2(dx, dz);
+  return false;
+}
+
+function residents(ctx: Ctx, dt: number): void {
+  const t = town!;
+  let out = 0;
+  for (const m of minds.values()) if (m.state !== 'home') out++;
+  const used = new Set<number>();
+  for (const r of t.residents) {
+    const home = siteOf(r.home);
+    const model = used.has(r.look) ? null : folk[r.look];
+    if (model) used.add(r.look);
+    const gate = gates.get(r.home);
+    if (!home || !joined(home) || gate === undefined) {
+      // the house is packed away or off the road: they wait indoors, and a meal already taken is eaten there
+      minds.delete(r.id);
+      if (model) model.root.visible = false;
+      eatAtHome(ctx, t, r, dt);
+      continue;
+    }
+    const m = mind(ctx, r, home);
+    const dining = r.meal ? siteOf(r.meal.at) : undefined;
+    const table = dining && joined(dining) ? gates.get(r.meal!.at) : undefined;
+    let speed = 0;
+    let action: ModelAction = 'idle';
+    switch (m.state) {
+      case 'home': {
+        if (r.meal) {
+          const seat = dining && table !== undefined && out < CITY.walkers ? at(dining, RESTAURANT.seats[r.meal.seat] ?? RESTAURANT.seats[0], tmp2) : null;
+          const path = seat ? way(gate, table!, [seat.x, seat.z]) : null;
+          if (path) {
+            m.path = path;
+            m.state = 'toEat';
+            out++;
+            dirty = true;
+          } else eatAtHome(ctx, t, r, dt);
+          break;
+        }
+        m.wait -= dt;
+        if (m.wait > 0 || out >= CITY.walkers) break;
+        // a stroll: to some tile not far along the road, a look around, and back
+        const reach = [...spread(roadTiles(), [gate], 12).keys()];
+        const to = reach[(r.id * 31 + t.nextResident * 7 + Math.floor(performance.now() / 1000)) % reach.length];
+        const [x, z] = tileCentre(to);
+        const path = way(gate, to, [x + ((r.id % 3) - 1) * 0.5, z + ((r.id % 2) - 0.5) * 0.6]);
+        if (!path) break;
+        m.path = path;
+        m.state = 'out';
+        out++;
+        dirty = true;
+        break;
+      }
+      case 'come':
+      case 'back':
+        speed = SPEED;
+        if (step(ctx, m, dt)) {
+          if (m.state === 'come') {
+            ctx.effects.poof(tmp.copy(m.pos).setY(m.pos.y + 1), 0xffe3a3, 8);
+            if (near(ctx, m.pos, 12)) chat(line('town_hello', r));
+          }
+          m.state = 'home';
+          m.wait = 8 + ((r.id * 5 + Math.floor(performance.now() / 700)) % 13);
+          dirty = true;
+        }
+        break;
+      case 'out':
+        speed = SPEED;
+        if (r.meal && table !== undefined && dining) {
+          const seat = at(dining, RESTAURANT.seats[r.meal.seat] ?? RESTAURANT.seats[0], tmp2);
+          const path = wayFrom(m, gate, table, [seat.x, seat.z]);
+          if (path) {
+            m.path = path;
+            m.state = 'toEat';
+            break;
+          }
+        }
+        if (step(ctx, m, dt)) {
+          m.state = 'stand';
+          m.wait = 2.5 + (r.id % 3);
+          m.waved = false;
+        }
+        break;
+      case 'stand': {
+        m.wait -= dt;
+        // the heroes are the town's own: a wave, and now and then a word
+        if (near(ctx, m.pos, 6)) {
+          m.yaw = Math.atan2(ctx.player.pos.x - m.pos.x, ctx.player.pos.z - m.pos.z);
+          action = 'cheer';
+          if (!m.waved) {
+            m.waved = true;
+            if (near(ctx, m.pos, 4.5)) chat(line(r.hunger >= CITY.mealSeconds && !r.meal ? 'town_hungry' : 'town_hello', r));
+          }
+        }
+        if (m.wait > 0 && !r.meal) break;
+        const path = wayFrom(m, gate, gate, doorOf(home));
+        m.path = path ?? [doorOf(home)];
+        m.state = r.meal ? 'out' : 'back';
+        break;
+      }
+      case 'toEat':
+        speed = SPEED;
+        if (!r.meal) m.state = 'stand';
+        else if (step(ctx, m, dt)) {
+          m.state = 'eat';
+          // two at each table, facing it across
+          m.yaw = r.meal.seat % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+        break;
+      case 'eat': {
+        action = 'eat';
+        if (!r.meal) {
+          m.state = 'stand';
+          m.wait = 0;
+          break;
+        }
+        r.meal.left = Math.max(0, r.meal.left - dt);
+        if (r.meal.left > 0) break;
+        const o = ctx.save.city.objects[r.meal.at];
+        const paid = o ? finishMeal(o, r) : 0;
+        if (!o) r.meal = null;
+        if (paid && dining) {
+          ctx.effects.sparkle(jarOf(dining, tmp).setY(dining.centre.y + 0.9), 0xffd23a);
+          if (near(ctx, m.pos, 12)) {
+            sfx.play('coin', { volume: 0.5 });
+            chat(line('town_yum', r));
+          }
+        }
+        m.state = 'stand';
+        m.wait = 1.2;
+        m.waved = true;
+        dirty = true;
+        break;
+      }
+    }
+    if (!model) continue;
+    const shown = m.state !== 'home';
+    model.root.visible = shown;
+    if (!shown) continue;
+    if (action !== m.action) {
+      model.play(action);
+      m.action = action;
+    }
+    model.root.position.copy(m.pos);
+    model.root.rotation.y = m.yaw;
+    model.update(dt, speed);
+  }
+  for (let i = 0; i < folk.length; i++) if (!used.has(i)) folk[i].root.visible = false;
+}
+
+/** A meal taken by someone who stays indoors: eaten there, paid into the same jar. */
+function eatAtHome(ctx: Ctx, t: Town, r: Resident, dt: number): void {
+  if (!r.meal) return;
+  r.meal.left = Math.max(0, r.meal.left - dt);
+  if (r.meal.left > 0) return;
+  const o = ctx.save.city.objects[r.meal.at];
+  if (o) finishMeal(o, r);
+  else r.meal = null;
+  void t;
+  dirty = true;
+}
+
+/** The cooks stand behind their counters and stir while a dish is on the stove. */
+function showCooks(ctx: Ctx, dt: number): void {
+  const spot = (RESTAURANT as { cook?: [number, number, number] }).cook ?? [0, 0, -0.55];
+  let i = 0;
+  for (const s of sites) {
+    if (i >= cooks.length) break;
+    if (s.card.id !== 'city_restaurant' || !joined(s) || s.age < 0.6) continue;
+    const model = cooks[i];
+    const action: ModelAction = object(ctx, s).job ? 'stir' : 'idle';
+    if (action !== cookAction[i]) {
+      model.play(action);
+      cookAction[i] = action;
+    }
+    at(s, spot, model.root.position);
+    model.root.rotation.y = 0;
+    model.root.visible = true;
+    model.update(dt, 0);
+    i++;
+  }
+  for (; i < cooks.length; i++) cooks[i].root.visible = false;
+}
+
+// ─── the child's hands ──────────────────────────────────────────────────────
+
+function changed(ctx: Ctx): void {
+  events.emit('coins:changed', { coins: ctx.save.coins });
+  pushCarried(ctx);
+  pushHud(ctx);
+  dirty = true;
+}
+
+function emptyJar(ctx: Ctx, s: Standing): boolean {
+  const n = collectJar(ctx.save, object(ctx, s));
+  if (!n) return false;
+  ctx.effects.coinBurst(jarOf(s, tmp).setY(s.centre.y + 1), Math.min(n, 12));
+  sfx.play('coin');
+  if (!ctx.save.said.includes('city_jar')) {
+    ctx.save.said.push('city_jar');
+    say('city_jar');
+  }
+  changed(ctx);
+  return true;
+}
+
+function tapBuilding(ctx: Ctx, s: Standing): void {
+  const o = object(ctx, s);
+  const t = town!;
+  if (o.kind === 'city_hall') return openBook(ctx);
+  ctx.effects.poof(tmp.copy(s.centre).setY(s.centre.y + 2.2), 0xffe3a3, 6);
+  if (!awake) return void say('city_need_hall');
+  if (!roads.joined.has(o.uid)) {
+    sfx.play('nope');
+    return void say('city_need_road');
+  }
+  if (o.kind === 'city_restaurant') return openBasket(ctx, s);
+  if (o.kind === 'city_house') {
+    sfx.play('door');
+    const someone = t.residents.find((r) => r.home === o.uid);
+    return void say(someone ? line('town_home', someone) : 'first_city_house');
+  }
+  sfx.play('splash');
+  say(o.kind === 'city_well' || roads.water.has(o.uid) ? 'city_water' : 'city_no_water');
+}
+
+function taps(ctx: Ctx): void {
+  if (!ctx.input.taps.length || selectedBuilding() || plate?.isOpen) return;
+  const t = town!;
+  for (const r of t.residents) {
+    const m = minds.get(r.id);
+    if (!m || m.state === 'home' || !near(ctx, m.pos, TAP_REACH) || !tappedAt(ctx, tmp.copy(m.pos).setY(m.pos.y + 1), 0.8)) continue;
+    m.waved = true;
+    sfx.play('click');
+    say(line(r.hunger >= CITY.mealSeconds && !r.meal ? 'town_hungry' : 'town_hello', r));
+    return;
+  }
+  for (const s of sites) {
+    if (!s.model || !near(ctx, s.centre, TAP_REACH)) continue;
+    if (s.card.id === 'city_restaurant' && object(ctx, s).jar > 0 && tappedAt(ctx, jarOf(s, tmp).setY(s.centre.y + 0.6), 0.6)) return void emptyJar(ctx, s);
+    if (tappedInBox(ctx, new THREE.Box3().setFromObject(s.model.root))) return tapBuilding(ctx, s);
+  }
+}
+
+/** Walking up to a jar with coins in it empties it; next to a building that can grow, the «better» piece shows its price. */
+function hands(ctx: Ctx): void {
+  let best: { s: Standing; o: CityObject } | null = null;
+  let bestD = Infinity;
+  for (const s of sites) {
+    if (!joined(s)) continue;
+    const o = object(ctx, s);
+    if (o.kind === 'city_restaurant' && o.jar > 0 && near(ctx, jarOf(s, tmp), 1.5)) emptyJar(ctx, s);
+    const d = Math.hypot(ctx.player.pos.x - s.centre.x, ctx.player.pos.z - s.centre.z);
+    if (canUpgrade(o) && ctx.save.coins >= upgradePrice(o) && d < Math.max(...s.card.size) / 2 + 2.2 && d < bestD) {
+      best = { s, o };
+      bestD = d;
+    }
+  }
+  ctx.hud.setUpgrade(best && !selectedBuilding() ? upgradePrice(best.o) : null);
+  if (ctx.input.take('prompt:upgrade') && best && upgrade(ctx.save, best.o)) {
+    ctx.effects.sparkle(tmp.copy(best.s.centre).setY(best.s.centre.y + 2), 0xffd23a);
+    ctx.effects.poof(tmp, 0xffd23a, 14);
+    sfx.play('sticker', { pitch: 1.3 });
+    say('city_upgrade');
+    changed(ctx);
+  }
+}
+
+// ─── the plates ─────────────────────────────────────────────────────────────
+
+function closed(ctx: Ctx): void {
+  const uid = basket;
+  basket = null;
+  chosen = null;
+  ctx.hud.onPause?.(false);
+  writeSave(ctx.save);
+  dirty = true;
+  if (!uid) return;
+  const o = ctx.save.city.objects[uid];
+  if (!o) return;
+  if (gave) say('town_cook_thanks');
+  else if (!dishCount(o) && !o.job && !nextDish(o.stock)) say('town_cook_need');
+}
+
+/** The restaurant's basket: the cook's pantry on top, what the party carries under it; a tap moves one across. */
+function openBasket(ctx: Ctx, s: Standing): void {
+  const o = object(ctx, s);
+  const inv = ctx.save.inv;
+  basket = o.uid;
+  gave = false;
+  const view = (): TownView => {
+    const mine = (Object.keys(inv) as ItemId[]).filter((id) => (inv[id] ?? 0) > 0 && cookTakes(id));
+    const theirs = (Object.keys(o.stock) as ItemId[]).filter((id) => (o.stock[id] ?? 0) > 0);
+    const tile = (id: ItemId, from: 'in' | 'my'): TownTile => ({
+      key: `${from}-${id}`,
+      img: ctx.portraits.items[id],
+      count: from === 'in' ? o.stock[id] : inv[id],
+      tap: () => {
+        const ok = from === 'my' ? transfer(inv, o.stock, id, 1, pantrySize(o)) : transfer(o.stock, inv, id, 1, 1000000);
+        if (!ok) return false;
+        if (from === 'my') gave = true;
+        sfx.play('plop', { pitch: from === 'my' ? 1 : 1.25 });
+        changed(ctx);
+        return true;
+      },
+    });
+    return { head: 'b-city_restaurant' as SpriteName, rows: [theirs.map((id) => tile(id, 'in')), mine.map((id) => tile(id, 'my'))] };
+  };
+  const v = view();
+  ctx.hud.onPause?.(true);
+  plate!.open(view);
+  if (!v.rows[0].length && !v.rows[1].length) say('city_basket_empty');
+  else if (!ctx.save.said.includes('city_basket')) {
+    ctx.save.said.push('city_basket');
+    say('city_basket');
+  }
+}
+
+/** The hall's book: more buildings for coins (chosen, then the tick), and products by one tap. */
+function openBook(ctx: Ctx): void {
+  chosen = null;
+  const view = (): TownView => {
+    const coins = ctx.save.coins;
+    const most = (id: BuildingId): number => (id === 'garden' ? CITY_GARDENS : (CITY_MOST[id as CityKind] ?? 1));
+    const price = (id: BuildingId): number => (id === 'garden' ? CITY_GARDEN_PRICE : CITY_PRICES[id as CityKind]);
+    const buildings: TownTile[] = SHOP.map((id) => {
+      const off = coins < price(id) || owned(ctx, id) >= most(id);
+      return {
+        key: id,
+        sprite: BUILDINGS[id].sprite as SpriteName,
+        price: price(id),
+        count: owned(ctx, id),
+        off,
+        chosen: chosen === id,
+        tap: () => {
+          if (off) {
+            say(owned(ctx, id) >= most(id) ? 'city_wait' : 'city_no_coins');
+            return false;
+          }
+          chosen = id;
+          sfx.play('click');
+          const about = BUILDINGS[id].firstLine;
+          if (about) say(about);
+          return true;
+        },
+      };
+    });
+    const products: TownTile[] = PRODUCTS.map((id) => ({
+      key: id,
+      img: ctx.portraits.items[id],
+      price: PRODUCT_PRICES[id],
+      count: ctx.save.inv[id] ?? 0,
+      off: coins < PRODUCT_PRICES[id],
+      tap: () => {
+        if (!buyProduct(ctx.save, id)) {
+          say('city_no_coins');
+          return false;
+        }
+        sfx.play('coin', { volume: 0.6 });
+        changed(ctx);
+        return true;
+      },
+    }));
+    const buy = (): boolean => {
+      const id = chosen;
+      if (!id || owned(ctx, id) >= most(id) || !spend(ctx.save, price(id))) return false;
+      addToKit(ctx, id);
+      sfx.play('sticker', { pitch: 1.2 });
+      say('city_buy');
+      changed(ctx);
+      return true;
+    };
+    return {
+      head: 'b-city_hall' as SpriteName,
+      tabs: [
+        { sprite: 'b-city_house' as SpriteName, on: bookTab === 0, tap: () => ((bookTab = 0), (chosen = null)) },
+        { img: ctx.portraits.items.carrot, on: bookTab === 1, tap: () => ((bookTab = 1), (chosen = null)) },
+      ],
+      coins,
+      rows: [bookTab === 0 ? buildings : products],
+      ok: bookTab === 0 ? (chosen ? buy : null) : undefined,
+    };
+  };
+  ctx.hud.onPause?.(true);
+  plate!.open(view);
+}
+
+// ─── every frame ────────────────────────────────────────────────────────────
+
+/** The town's first set comes once: a hall to begin with, a house, a restaurant, a well, and a little to cook. */
+function starter(ctx: Ctx): void {
+  const city = ctx.save.city;
+  if (city.unlocked || !ctx.save.tales.done.includes('fish') || owned(ctx, 'windmill') <= 0) return;
+  city.unlocked = true;
+  for (const [id, n] of Object.entries(CITY_START)) addToKit(ctx, id as CityKind, n);
+  for (const id of CITY_START_FOOD) ctx.save.inv[id] = (ctx.save.inv[id] ?? 0) + 4;
+  // a town that begins by the new rules has nothing to be told about the old ones
+  if (!ctx.save.said.includes('city_changed')) ctx.save.said.push('city_changed');
+  pushCarried(ctx);
+  say('city_ready');
+  writeSave(ctx.save);
+}
+
+export function updateCity(ctx: Ctx, dt: number): void {
+  if (!plate || !ctx.playing || !ctx.player || ctx.sleeping || ctx.napping || document.hidden) return;
+  starter(ctx);
+  const p = ctx.player.pos;
+  const here = ctx.save.city.unlocked ? townAt(ctx.save.city, p.x, p.z, 10) : null;
+  if (here !== town) enter(ctx, here);
+  updateTownRoads(ctx, dt, !!town, (x, z) => kitTaken(ctx, x, z));
+  if (!town) return;
+  tick += dt;
+  if (dirty || seenRoads !== roadsVersion()) rebuild(ctx);
+  if (tick >= 1) {
+    tick -= 1;
+    if (awake) second(ctx);
+    rebuild(ctx);
+  }
+  if (awake) {
+    residents(ctx, dt);
+    showCooks(ctx, dt);
+    hands(ctx);
+  } else hideFolk(ctx);
+  taps(ctx);
+  pushNeeds(ctx);
+}
+
+/** The hall is packed away: the town sleeps, its people indoors. */
+function hideFolk(ctx: Ctx): void {
+  for (const m of folk) m.root.visible = false;
+  for (const m of cooks) m.root.visible = false;
+  ctx.hud.setUpgrade(null);
+}
+
+/** For automated checks (tools/check/city.mjs). */
+export function cityDebug(ctx: Ctx) {
+  return {
+    save: ctx.save.city,
+    town,
+    awake,
+    joined: [...roads.joined],
+    water: [...roads.water],
+    wet: roads.wet.size,
+    tiles: roadTiles().size,
+    minds: [...minds].map(([id, m]) => ({ id, state: m.state, pos: m.pos.toArray() })),
+    needs: needs.map((n) => n.img.split('/').pop()),
+    buildings: sites.map((s) => ({ id: s.card.id, uid: s.rec.uid, pos: s.centre.toArray(), town: s.extra.town })),
+    plate: plate?.isOpen ?? false,
+    layTo: (x: number, z: number) => debugLayTo(ctx, x, z, (bx, bz) => kitTaken(ctx, bx, bz)),
+    goto: (x: number, z: number) => ctx.player.body.pos.set(x, ctx.world.groundHeight(Math.floor(x), Math.floor(z)) + 0.1, z),
+    jarAt: (uid: string) => {
+      const s = siteOf(uid);
+      return s ? jarOf(s).toArray() : null;
+    },
+    tap: (uid: string) => {
+      const s = siteOf(uid);
+      if (s) tapBuilding(ctx, s);
+    },
+    close: () => plate?.close(),
+    cancel: () => ctx.input.press('kit:cancel'),
+    inv: ctx.save.inv,
+    step: import.meta.env.DEV
+      ? (seconds: number) => {
+          for (let t = 0; t < Math.min(600, seconds); t += 0.05) updateCity(ctx, 0.05);
+        }
+      : undefined,
+  };
+}

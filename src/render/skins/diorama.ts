@@ -578,6 +578,7 @@ function makeDresser() {
   return {
     treeTex,
     disturb:windDecor.disturb,
+    cover:windDecor.cover,
     decorate(g: ChunkGeometry, dist: number, tier: QualityTier): THREE.Object3D | null {
       const tops = g.tops;
       const x0 = g.cx * 16;
@@ -725,5 +726,6 @@ export function createDioramaSkin(): Skin {
     },
   });
   skin.disturbDecor=dresser.disturb;
+  skin.coverDecor=dresser.cover;
   return skin;
 }

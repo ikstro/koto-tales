@@ -1,36 +1,240 @@
 import './city.css';
-/** A small picture plate: paginated actions, explicit confirmation, no reading required. */
-export interface CityChoice { key:string; image:string; count?:number; needs?:{image:string;count:number}[]; title:string; line?:()=>void; disabled?:boolean; run:()=>boolean|void }
-export interface CityView { tabs:{image:string;title:string}[]; choices:CityChoice[]; status:{image:string;count:number}[] }
-export class CityPlate {
-  private root=document.createElement('div');private page=0;private tab=0;private selected:CityChoice|null=null;
-  private refresh:()=>CityView=()=>({tabs:[],choices:[],status:[]});
-  constructor(private pause:(on:boolean)=>void,private changeTab:(tab:number)=>void,private changed:()=>void) {
-    this.root.className='city-overlay';this.root.hidden=true;document.body.append(this.root);
-    this.root.addEventListener('pointerdown',e=>e.stopPropagation());
-    window.addEventListener('keydown',e=>{if(e.key==='Escape')this.close();});
+import { sfx } from '../voice/sfx';
+import { Piece, TOP, ninePlate } from './hud';
+import type { SpriteName } from './hudSprites';
+
+/** Design px, as the pantry at the grandmothers' (ui/cooking.ts). */
+const CELL = 132;
+const PAD = 56;
+const HEAD = 112;
+const GAP = 26;
+const FOOT = 128;
+const SIZE = 1.4;
+const HOP = 'translateY(-12px) scale(1.1)';
+const WIGGLE = 'translateX(-6px) rotate(-8deg)';
+
+/** One picture tile: a building as its model's sprite, or a thing as its portrait on a sticker tile. */
+export interface TownTile {
+  key: string;
+  sprite?: SpriteName;
+  img?: string;
+  /** How many, on a number tile at the lower right. */
+  count?: number;
+  /** Coins it costs: a coin and a number tile under it. */
+  price?: number;
+  /** Faded: not to be had now (a tap still answers by voice). */
+  off?: boolean;
+  /** Lifted: the tick buys this one. */
+  chosen?: boolean;
+  /** True: it hops; false: it shakes its head. */
+  tap(): boolean;
+}
+
+export interface TownView {
+  /** The plate's own picture, top left. */
+  head: SpriteName;
+  /** Round picture tabs next to it. */
+  tabs?: { sprite?: SpriteName; img?: string; on: boolean; tap(): void }[];
+  /** The party's coins, shown on top when the plate spends them. */
+  coins?: number;
+  /** Rows of tiles, top to bottom; an empty row is skipped. */
+  rows: TownTile[][];
+  /** The tick under the rows (a building is bought only by it); null: no tick. */
+  ok?: (() => boolean) | null;
+}
+
+function number(parent: HTMLElement, n: number, x: number, y: number, scale = 0.5): void {
+  const holder = document.createElement('div');
+  holder.className = 'kc';
+  holder.style.cssText = `left:${x}px;top:${y}px;transform:scale(${scale})`;
+  parent.appendChild(holder);
+  const tile = new Piece(holder, 'numtile', 0, 0, null);
+  const win = document.createElement('div');
+  win.className = 'numwin';
+  win.dataset.d = String(Math.min(String(n).length, 4));
+  win.style.cssText = 'left:-36px;top:-31px';
+  const num = document.createElement('span');
+  num.textContent = String(n);
+  win.appendChild(num);
+  tile.pr.appendChild(win);
+}
+
+function picture(src: string, top: number): HTMLImageElement {
+  const img = document.createElement('img');
+  img.className = 'stk-img';
+  img.src = src;
+  img.alt = '';
+  img.draggable = false;
+  img.style.top = `${top}px`;
+  return img;
+}
+
+/**
+ * The town's plates (DESIGN.md «Town»): the restaurant's basket and the hall's book. A studded plate
+ * of picture tiles, like the pantry: no words, one tap does one thing, and the plate shows the new
+ * counts at once. What a tap means is the caller's; the plate only draws and answers with a hop or a shake.
+ */
+export class TownPlate {
+  private root = document.createElement('div');
+  private view: (() => TownView) | null = null;
+  private pieces = new Map<string, Piece>();
+  onClose: (() => void) | null = null;
+
+  constructor(parent: HTMLElement) {
+    this.root.className = 'album town-plate hidden';
+    this.root.addEventListener('pointerdown', (e) => {
+      if (e.target === this.root) this.close();
+    });
+    parent.appendChild(this.root);
   }
-  get isOpen(){return !this.root.hidden;}
-  open(refresh:()=>CityView){this.refresh=refresh;this.tab=0;this.page=0;this.selected=null;this.root.hidden=false;this.pause(true);this.draw();}
-  close(){if(!this.isOpen)return;this.root.hidden=true;this.selected=null;this.pause(false);}
-  private button(image:string,title:string,run:()=>void,count?:number):HTMLButtonElement {
-    const b=document.createElement('button');b.className='city-piece';b.ariaLabel=title;b.title=title;
-    const i=document.createElement('img');i.src=image;i.alt='';b.append(i);
-    if(count!==undefined){const n=document.createElement('span');n.textContent=String(count);b.append(n);}
-    b.onclick=run;return b;
+
+  get isOpen(): boolean {
+    return !this.root.classList.contains('hidden');
   }
-  draw(){
-    const v=this.refresh();this.root.replaceChildren();const plate=document.createElement('div');plate.className='city-plate';plate.role='dialog';plate.ariaLabel='Містечко';plate.setAttribute('aria-modal','true');this.root.append(plate);
-    const sprite=(s:string)=>`${import.meta.env.BASE_URL}hud/${s}.png`;
-    const top=document.createElement('div');top.className='city-row';plate.append(top);
-    v.tabs.forEach((t,i)=>{const b=this.button(t.image,t.title,()=>{this.tab=i;this.page=0;this.selected=null;this.changeTab(i);this.draw();});b.classList.toggle('active',i===this.tab);top.append(b);});
-    top.append(this.button(sprite('close'),'Закрити',()=>this.close()));
-    const stat=document.createElement('div');stat.className='city-row';for(const s of v.status)stat.append(this.button(s.image,'Запас',()=>{},s.count));plate.append(stat);
-    const cells=document.createElement('div');cells.className='city-cells';plate.append(cells);
-    const pages=Math.max(1,Math.ceil(v.choices.length/6));this.page=Math.min(this.page,pages-1);
-    for(const c of v.choices.slice(this.page*6,this.page*6+6)){const b=this.button(c.image,c.title,()=>{this.selected=c;c.line?.();this.draw();},c.count);b.classList.toggle('active',c.key===this.selected?.key);b.classList.toggle('unavailable',!!c.disabled);cells.append(b);}
-    const bottom=document.createElement('div');bottom.className='city-row';plate.append(bottom);
-    if(pages>1){bottom.append(this.button(sprite('fold'),'Попередні',()=>{this.page=(this.page+pages-1)%pages;this.selected=null;this.draw();}));const n=document.createElement('span');n.textContent=`${this.page+1}/${pages}`;bottom.append(n);bottom.append(this.button(sprite('jump'),'Наступні',()=>{this.page=(this.page+1)%pages;this.selected=null;this.draw();}));}
-    if(this.selected){const c=this.selected;for(const n of c.needs??[])bottom.append(this.button(n.image,'Потрібно',()=>c.line?.(),n.count));bottom.append(this.button(c.image,c.title,()=>c.line?.(),c.count));const confirm=this.button(sprite('ok'),'Підтвердити',()=>{c.run();this.changed();this.selected=null;this.draw();});confirm.disabled=!!c.disabled;bottom.append(confirm);}
+
+  open(view: () => TownView): void {
+    this.view = view;
+    this.root.classList.remove('hidden');
+    this.draw(true);
+    sfx.play('sticker');
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    this.root.classList.add('hidden');
+    this.view = null;
+    sfx.play('click');
+    this.onClose?.();
+  }
+
+  /** Draws the plate again from what the game has now (after a tap, or when a dish got ready behind it). */
+  refresh(): void {
+    if (this.isOpen) this.draw(false);
+  }
+
+  private draw(drop: boolean): void {
+    if (!this.view) return;
+    const v = this.view();
+    const rows = v.rows.filter((r) => r.length);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const k = Number(getComputedStyle(document.documentElement).getPropertyValue('--hud-k')) || 0.85;
+    const max = W >= H ? 7 : 4;
+    // long rows wrap
+    const lines: TownTile[][] = [];
+    const breaks: number[] = [];
+    for (const r of rows) {
+      breaks.push(lines.length);
+      for (let i = 0; i < r.length; i += max) lines.push(r.slice(i, i + max));
+    }
+    const cols = Math.max(3, ...lines.map((l) => l.length));
+    const priced = lines.map((l) => l.some((t) => t.price !== undefined));
+    const lineH = (i: number) => CELL + (priced[i] ? 34 : 0);
+    const pw = PAD * 2 + cols * CELL;
+    const body = lines.reduce((h, _, i) => h + lineH(i) + (i && breaks.includes(i) ? GAP : 0), 0);
+    const ph = HEAD + Math.max(body, CELL) + (v.ok !== undefined ? FOOT : 0) + 30;
+    const s = Math.min(k * SIZE, (W - 20) / (pw + 16), (H - 20) / (ph + 20));
+
+    const panel = document.createElement('div');
+    panel.className = 'alb-panel';
+    panel.style.transform = `translate(${Math.round((W - pw * s) / 2)}px, ${Math.round((H - ph * s) / 2)}px) scale(${s.toFixed(4)})`;
+    const plate = ninePlate(panel, pw, ph);
+    (plate.previousElementSibling as HTMLElement).style.cssText += ';left:14px;top:18px';
+
+    const fresh: Piece[] = [];
+    const press = (p: Piece, w: number, h: number, dy: number, run: () => void) =>
+      p.target(w, h, dy).addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        run();
+      });
+
+    const head = new Piece(panel, v.head, 92, 96);
+    head.el.classList.add('town-head');
+    fresh.push(head);
+    const close = new Piece(panel, 'close', pw - 70, 74, 'tile6-sh');
+    press(close, 104, 104, 10, () => {
+      close.el.classList.add('down');
+      this.close();
+    });
+    fresh.push(close);
+
+    (v.tabs ?? []).forEach((t, i) => {
+      const x = 210 + i * 112;
+      const p = new Piece(panel, t.on ? 'sticker-on' : 'sticker-off', x, 84, t.on ? 'sticker-sh' : null);
+      p.el.classList.add('town-tab');
+      if (t.on) p.el.classList.add('on');
+      if (t.sprite) {
+        const inner = new Piece(p.pr, t.sprite, 0, -TOP - 4, null);
+        inner.el.classList.add('town-mini');
+      } else if (t.img) p.pr.appendChild(picture(t.img, -TOP - 46));
+      press(p, 104, 104, 8, () => {
+        if (t.on) return;
+        sfx.play('click');
+        t.tap();
+        this.draw(false);
+      });
+      fresh.push(p);
+    });
+
+    if (v.coins !== undefined) {
+      const coin = new Piece(panel, 'coin', pw - 250, 78);
+      number(coin.pr, v.coins, 62, -2, 0.62);
+      fresh.push(coin);
+    }
+
+    this.pieces.clear();
+    let y = HEAD;
+    lines.forEach((line, li) => {
+      if (li && breaks.includes(li)) y += GAP;
+      line.forEach((t, i) => {
+        const x = pw / 2 + (i - (line.length - 1) / 2) * CELL;
+        const cy = y + CELL * 0.52;
+        let p: Piece;
+        if (t.sprite) {
+          p = new Piece(panel, t.sprite, x, cy + 22);
+          p.el.classList.add('town-building');
+        } else {
+          p = new Piece(panel, t.off ? 'sticker-off' : 'sticker-on', x, cy, t.off ? null : 'sticker-sh');
+          if (t.img) p.pr.appendChild(picture(t.img, -TOP - 46));
+        }
+        if (t.off) p.el.classList.add('town-off');
+        if (t.chosen) p.el.classList.add('town-chosen');
+        if (t.count !== undefined) number(p.pr, t.count, 40, t.sprite ? -16 : 6);
+        if (t.price !== undefined) {
+          const tag = document.createElement('div');
+          tag.className = 'town-price';
+          tag.style.top = `${t.sprite ? 30 : 52}px`;
+          p.el.appendChild(tag);
+          const coin = new Piece(tag, 'coin', -24, 0, null);
+          coin.el.classList.add('town-coin');
+          number(tag, t.price, 22, 4, 0.46);
+        }
+        press(p, CELL - 8, lineH(li) - 8, t.sprite ? 30 : 8 - (priced[li] ? 14 : 0), () => {
+          const ok = t.tap();
+          if (!ok) sfx.play('click');
+          this.draw(false);
+          this.pieces.get(t.key)?.bump(ok ? HOP : WIGGLE);
+        });
+        this.pieces.set(t.key, p);
+        fresh.push(p);
+      });
+      y += lineH(li);
+    });
+
+    if (v.ok) {
+      const run = v.ok;
+      const ok = new Piece(panel, 'ok', pw / 2, HEAD + Math.max(body, CELL) + FOOT * 0.56, 'tile6-sh');
+      ok.el.classList.add('town-ok');
+      press(ok, 120, 120, 10, () => {
+        const done = run();
+        if (!done) sfx.play('click');
+        this.draw(false);
+      });
+      fresh.push(ok);
+    }
+
+    this.root.replaceChildren(panel);
+    if (drop) fresh.forEach((p, i) => p.drop(i * 22, 40));
   }
 }

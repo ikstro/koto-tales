@@ -8,7 +8,7 @@ import { MONSTERS, MONSTER_ORDER, SPAWN, type MonsterCard, type MonsterKind } fr
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
 import { hurtHero, throwBone } from './combat';
-import { inCitySafe } from './citySafety';
+import { citySafeAt, inCitySafe } from './citySafety';
 import { homeDistance } from './house';
 import { playingSpeakers } from './kit';
 import { inLight, lightZones } from './power';
@@ -175,6 +175,7 @@ export function updateMonsters(ctx: Ctx, dt: number): void {
     m.stun -= dt;
 
     const home = ctx.house ? homeDistance(ctx, m.pos) : Infinity;
+    const town = citySafeAt(m.pos.x, m.pos.z);
     // music close by, a night show over it, or a peace effect around the party: it dances
     const speaker = speakers.find((sp) => Math.hypot(sp.centre.x - m.pos.x, sp.centre.z - m.pos.z) < sp.dance);
     const heard = !!speaker || inShow(m.pos.x, m.pos.z) || peaceAt(ctx, m.pos.x, m.pos.z) || drumBeatAt(m.pos.x, m.pos.z);
@@ -210,8 +211,12 @@ export function updateMonsters(ctx: Ctx, dt: number): void {
       tx = m.pos.x - ctx.house!.centre.x;
       tz = m.pos.z - ctx.house!.centre.z;
       speed = m.card.chaseSpeed;
-    } else if (inCitySafe(m.pos.x,m.pos.z)) {
-      m.state='flee';tx=m.pos.x-ctx.house!.centre.x;tz=m.pos.z-ctx.house!.centre.z;speed=m.card.chaseSpeed;
+    } else if (town) {
+      // nor into the town: it walks out, away from the building whose ground it stepped on
+      m.state = 'flee';
+      tx = m.pos.x - town.x;
+      tz = m.pos.z - town.z;
+      speed = m.card.chaseSpeed;
     } else if (inKingdom(m.pos.x, m.pos.z)) {
       // nor into the chess kingdom: one already inside walks out
       m.state = 'flee';
