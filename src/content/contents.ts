@@ -1,4 +1,5 @@
 import { isCity } from './city';
+import { DEED_ABOUT, deedOf, deedProgress } from './townDeeds';
 import type { Biome } from '../contracts';
 import type { BossKind } from '../systems/bossLogic';
 import type { SaveData } from '../systems/save';
@@ -273,6 +274,12 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     if (gift) return { state: 'later', status: `Як отримати: подарунок бабусі за казку «${gift.name}»` };
     const cr = RACES.find((r) => CASTLE_CARDS[r].prize === id);
     if (cr) return { state: 'later', status: `Як отримати: у скрині на вершині замку «${CASTLE_CARDS[cr].name}»` };
+    const deed = deedOf(id);
+    if (deed && !save.city.open.includes(deed.kind)) {
+      const counts = { ...save.city.counts, danced: save.stats.danced, zombies: save.defeated.zombie ?? 0 };
+      if (save.city.deeds[deed.kind] !== undefined) return { state: 'now', status: `Зараз: подвиг — ${DEED_ABOUT[id]} · ${deedProgress(save.city, deed, counts)} з ${deed.goal}` };
+      return { state: 'later', status: `Як отримати: подвиг у місті${deed.level > 1 ? ' другого рівня' : ''} — ${DEED_ABOUT[id]}; далі купують у ратуші` };
+    }
     if (isCity(id)) return { state: 'later', status: 'Як отримати: перший набір міста приходить після казки про рибок і відкриття вітряка; ще будівлі купують у ратуші; дорога безкоштовна' };
     if (id === CHESS_PRIZE) return { state: 'later', status: 'Як отримати: у скрині на вершині вежі шахового королівства, після семи уроків короля' };
     if (PRESENTS.some((g) => 'building' in g && g.building === id)) return { state: 'later', status: 'Як отримати: бабуся привезе з подорожі' };

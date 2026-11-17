@@ -6,6 +6,10 @@ import { ITEM_ORDER } from '../content/items';
 import { DISHES } from '../content/recipes';
 import { MONSTERS, MONSTER_ORDER } from '../content/monsters';
 
+/** The town's people: twelve looks and the five who work (assets/parts/townsfolk.ts). */
+const TOWN_FACES = 12;
+const TOWN_JOBS = ['cook', 'keeper', 'baker', 'farmer', 'guard'] as const;
+
 /** A dish lies flat on its plate: seen from above, as at the table. */
 const DISH_TILT = 0.8;
 
@@ -15,6 +19,9 @@ export interface Portraits {
   monsters: Record<MonsterKind, string>;
   items: Record<ItemId, string>;
   artifacts: Record<string, string>;
+  /** The townsfolk's twelve looks (`town_0` … `town_11`) and the five who work, by job. */
+  town: string[];
+  jobs: Record<string, string>;
 }
 
 /**
@@ -85,8 +92,20 @@ export function makePortraits(renderer: THREE.WebGLRenderer, models: IModels, si
   const artifacts: Record<string, string> = {};
   for (const id of ARTIFACT_ORDER()) artifacts[id] = shoot(models.artifact(id), 0.5);
 
+  const person = (id: string): string => {
+    const m = models.character({ kind: 'parts', id });
+    m.update(0, 0);
+    const url = shoot(m.root, 0.35);
+    m.dispose();
+    return url;
+  };
+  const town: string[] = [];
+  for (let i = 0; i < TOWN_FACES; i++) town.push(person(`town_${i}`));
+  const jobs: Record<string, string> = {};
+  for (const job of TOWN_JOBS) jobs[job] = person(`town_${job}`);
+
   renderer.setRenderTarget(prevTarget);
   renderer.setClearColor(prevClear, prevAlpha);
   target.dispose();
-  return { heroes, monsters, items, artifacts };
+  return { heroes, monsters, items, artifacts, town, jobs };
 }

@@ -19,6 +19,9 @@ export interface GameEvents {
   'monster:defeated': { kind: MonsterKind; first: boolean; by: HeroId };
   'item:picked': { item: ItemId; first: boolean; total: number };
   'cook:done': { recipe: string; first: boolean };
+  /** A garden bed was watered / its harvest picked (the town's deeds count them). */
+  'garden:water': Record<string, never>;
+  'garden:harvest': { crop: string };
   'coins:changed': { coins: number };
   'block:placed': { x: number; y: number; z: number; id: number };
   'block:broken': { x: number; y: number; z: number; id: number };

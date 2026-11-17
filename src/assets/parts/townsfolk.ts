@@ -4,8 +4,12 @@
  * One builder dressed by a `TownLook`: a man (broad shoulders, trousers) or a woman (a little
  * narrower, a skirt or trousers, lashes and rosy cheeks); short, curly, bob, bun or ponytail hair
  * in their own colour; a plain tee or a long-sleeved top in one of the palette's colours, now and
- * then with stripes, glasses, a moustache, an apron, a peaked cap or a wide straw hat. The cook
- * (`COOK_LOOK`) wears a tall puffy white cook's hat and a white apron over a blue jacket. Every
+ * then with stripes, glasses, a moustache, an apron, a peaked cap or a wide straw hat. The working
+ * people (`JOB_LOOKS`) read as their job: the cook in a tall puffy white hat and a white apron over
+ * a blue jacket; the baker in a white kerchief with coral dots and a cream apron, rosy-cheeked; the farmer in a wide
+ * straw hat, a green shirt with rolled sleeves, brown dungarees and boots; the shopkeeper in a teal
+ * visor and a mustard apron, her ponytail swinging; the guard in a round mustard toy helmet with a
+ * coral crest, a teal tunic with a cream sash, a belt and a moustache. Every
  * figure is six meshes: the head (face, hair and hat all on its face atlas), the body, two arms
  * and two legs, so eight can walk about at once.
  */
@@ -29,12 +33,28 @@ export interface TownLook {
   /** Two bands across the top in this colour. */
   stripes?: string;
   apron?: string;
-  hat?: 'cook' | 'straw' | 'none';
-  /** The peaked cap's colour (`hairStyle: 'cap'`) or the straw hat's band. */
+  /** Straps over the shoulders from the apron's bib: dungarees. */
+  straps?: boolean;
+  /**
+   * `cook` a tall puffy cook's hat; `straw` a wide straw hat; `kerchief` a low white cloth cap knotted
+   * at the back; `visor` a band round the head with a peak; `helmet` a round toy helmet with a crest.
+   */
+  hat?: 'cook' | 'straw' | 'kerchief' | 'visor' | 'helmet' | 'none';
+  /** The peaked cap's colour (`hairStyle: 'cap'`), the straw hat's band, the visor, or the helmet's crest. */
   accent?: string;
   shoes?: string;
+  /** Tall boots up the shin, in this colour. */
+  boots?: string;
   glasses?: boolean;
   moustache?: boolean;
+  /** Big round rosy cheeks. */
+  rosy?: boolean;
+  /** Short sleeves rolled up to the elbow (a cuff band); tee sleeves otherwise. */
+  rolled?: boolean;
+  /** The top goes on over the hips as a tunic, with a belt in this colour. */
+  tunic?: string;
+  /** A band across the chest from one shoulder to the other hip. */
+  sash?: string;
   /** Scales the legs and the body (1 = the usual grown-up). */
   tall?: number;
 }
@@ -73,6 +93,10 @@ const SOLES = '#d5d0c4';
 const STRAW = '#e8c46a';
 const WHITE = '#fbf8f0';
 const FRAME = '#2a2220';
+const CLOTH_SHADE = '#e6e0d2';
+const DUNGAREES = '#8a5a2b';
+const BOOTS = '#4a3426';
+const BUCKLE = '#eab02b';
 
 /** Twelve townsfolk: even indices men, odd women, each clearly their own at the game's distance. */
 export const TOWN_LOOKS: TownLook[] = [
@@ -117,14 +141,55 @@ export const COOK_LOOK: TownLook = {
   tall: 1.02,
 };
 
+/** The town's working people: each reads as their job at the game's distance. */
+export const JOB_LOOKS: Record<'cook' | 'baker' | 'farmer' | 'keeper' | 'guard', TownLook> = {
+  cook: COOK_LOOK,
+  // the baker: a white kerchief with a coral hem and dots over a light-brown bob, a cream apron over a coral top, rosy cheeks
+  baker: { figure: 'woman', hair: HAIR_LIGHT_BROWN, hairStyle: 'bob', hat: 'kerchief', skin: SKIN_LIGHT, top: CORAL, bottom: BROWN, skirt: true, apron: CREAM, rosy: true },
+  // the farmer: a wide straw hat, a green shirt with rolled sleeves, brown dungarees, tall boots
+  farmer: {
+    figure: 'man',
+    hair: HAIR_BLOND,
+    hairStyle: 'short',
+    hat: 'straw',
+    accent: BROWN,
+    skin: SKIN_TAN,
+    top: GREEN,
+    rolled: true,
+    bottom: BROWN,
+    apron: DUNGAREES,
+    straps: true,
+    boots: BOOTS,
+    tall: 1.03,
+  },
+  // the shopkeeper: a teal visor, a dark ponytail, a mustard apron over a blue top
+  keeper: { figure: 'woman', hair: HAIR_DARK, hairStyle: 'pony', hat: 'visor', accent: TEAL, skin: SKIN_WARM, top: BLUE, bottom: NAVY, apron: MUSTARD, tall: 1.02 },
+  // the guard: a round mustard toy helmet with a coral crest, a teal tunic with a cream sash, a moustache
+  guard: {
+    figure: 'man',
+    hair: HAIR_BLACK,
+    hairStyle: 'short',
+    hat: 'helmet',
+    accent: CORAL,
+    skin: SKIN_BROWN,
+    top: TEAL,
+    long: true,
+    tunic: SHOES_BROWN,
+    sash: CREAM,
+    bottom: NAVY,
+    boots: SHOES_DARK,
+    moustache: true,
+    tall: 1.05,
+  },
+};
+
 const shade = (hex: string, k: number): string => `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
 
 /** The 8×8 face of a look: dot eyes with a glint, a smile; lashes and rosy cheeks for women. */
 export function townFace(look: TownLook): FaceSpec {
   const woman = look.figure === 'woman';
   // skin, hair, hair shade, ear, hat, hat trim, glasses, hair light
-  const hatC = look.hat === 'cook' ? WHITE : look.hat === 'straw' ? STRAW : (look.accent ?? CORAL);
-  const trimC = look.hat === 'cook' ? '#e6e0d2' : look.hat === 'straw' ? (look.accent ?? CORAL) : shade(hatC, 0.8);
+  const [hatC, trimC] = hatColours(look);
   const swatches = [look.skin, look.hair, shade(look.hair, 0.78), shade(look.skin, 0.9), hatC, trimC, FRAME, shade(look.hair, 1.2)];
   const pal: Record<string, string> = {
     H: look.hair,
@@ -135,9 +200,31 @@ export function townFace(look: TownLook): FaceSpec {
   };
   const fringe = look.hairStyle === 'bun' || look.hairStyle === 'pony' ? 'HHH..HHH' : 'HHHHHHHH';
   const open = woman
-    ? [fringe, '........', 'KKW..WKK', '.KK..KK.', 'P......P', '..M..M..', '...MM...', '........']
+    ? [fringe, '........', 'KKW..WKK', '.KK..KK.', look.rosy ? 'PP....PP' : 'P......P', look.rosy ? 'P.M..M.P' : '..M..M..', '...MM...', '........']
     : [fringe, '........', '.KW..KW.', '.KK..KK.', '........', look.moustache ? '.HHHHHH.' : '..M..M..', look.moustache ? '..MMMM..' : '...MM...', '........'];
   return { swatches, pal, open, closed: { 2: '........', 3: '.KK..KK.' } };
+}
+
+/** The hat's colour and its trim (swatches 4 and 5); also the bun's and the ponytail's tie. */
+function hatColours(look: TownLook): [string, string] {
+  switch (look.hat) {
+    case 'cook':
+      return [WHITE, CLOTH_SHADE];
+    case 'straw':
+      return [STRAW, look.accent ?? CORAL];
+    case 'kerchief':
+      return [WHITE, look.accent ?? CORAL];
+    case 'visor': {
+      const c = look.accent ?? TEAL;
+      return [c, shade(c, 0.75)];
+    }
+    case 'helmet':
+      return [MUSTARD, look.accent ?? CORAL];
+    default: {
+      const c = look.accent ?? CORAL;
+      return [c, shade(c, 0.8)];
+    }
+  }
 }
 
 /** Look 0's face, for code that wants one face per part file. */
@@ -147,7 +234,7 @@ export const face: FaceSpec = townFace(TOWN_LOOKS[0]);
 function lookId(look: TownLook): string {
   const i = TOWN_LOOKS.indexOf(look);
   if (i >= 0) return `town_${i}`;
-  if (look === COOK_LOOK) return 'town_cook';
+  for (const [job, l] of Object.entries(JOB_LOOKS)) if (look === l) return `town_${job}`;
   let h = 0;
   for (const ch of JSON.stringify(look)) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return `town_x${(h >>> 0).toString(36)}`;
@@ -177,7 +264,11 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
     } else {
       p.box([legW, legH - 0.07, legW + 0.02], [0, -(legH - 0.07) / 2, 0], look.bottom).box([legW + 0.006, 0.04, legW + 0.026], [0, -legH + 0.11, 0], shade(look.bottom, 0.85));
     }
-    p.box([legW + 0.01, 0.08, 0.28], [0, -legH + 0.06, 0.03], shoes).box([legW + 0.015, 0.035, 0.285], [0, -legH + 0.0175, 0.03], SOLES).done();
+    if (look.boots) {
+      // tall boots up the shin, a turned-down top
+      p.box([legW + 0.025, 0.22, legW + 0.045], [0, -legH + 0.17, 0], look.boots).box([legW + 0.04, 0.045, legW + 0.06], [0, -legH + 0.28, 0], shade(look.boots, 1.25));
+    }
+    p.box([legW + 0.01, 0.08, 0.28], [0, -legH + 0.06, 0.03], look.boots ?? shoes).box([legW + 0.015, 0.035, 0.285], [0, -legH + 0.0175, 0.03], SOLES).done();
   }
 
   const body = kit
@@ -188,6 +279,20 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
     .box(man ? [0.18, 0.035, 0.02] : [0.22, 0.06, 0.02], [0, bodyH - (man ? 0.03 : 0.035), torsoD / 2], man ? shade(look.top, 0.82) : look.skin);
   if (look.stripes) {
     for (const y of [0.42, 0.66]) body.box([torsoW + 0.006, 0.055, torsoD + 0.006], [0, bodyH * y, 0], look.stripes);
+  }
+  if (look.tunic) {
+    // the tunic's skirt over the hips, a belt with a mustard buckle
+    body
+      .box([torsoW + 0.06, 0.2, torsoD + 0.06], [0, -0.06, 0], look.top)
+      .box([torsoW + 0.07, 0.035, torsoD + 0.07], [0, -0.155, 0], shade(look.top, 0.82))
+      .box([torsoW + 0.075, 0.07, torsoD + 0.075], [0, 0.06, 0], look.tunic)
+      .box([0.1, 0.08, 0.03], [0, 0.06, (torsoD + 0.075) / 2 + 0.01], BUCKLE);
+  }
+  if (look.sash) {
+    // from the left shoulder down to the right hip, round the front and the back
+    const sx = torsoW * 0.78;
+    const sy = bodyH * 0.86;
+    body.box([0.085, Math.hypot(sx, sy), torsoD + 0.016], [0, bodyH * 0.53, 0], look.sash, [0, 0, -Math.atan2(sx, sy)]);
   }
   if (look.skirt) {
     body
@@ -205,6 +310,11 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
     if (look.long) {
       const low = -(armLen - 0.11);
       a.box([armW, 0.06 - low, armW + 0.02], [0, (0.06 + low) / 2, 0], look.top).box([armW + 0.006, 0.04, armW + 0.026], [0, low + 0.02, 0], shade(look.top, 0.82));
+    } else if (look.rolled) {
+      // a sleeve down to the elbow, rolled up into a lighter cuff
+      a.box([armW + 0.01, 0.28, armW + 0.03], [0, -0.08, 0], look.top)
+        .box([armW + 0.03, 0.06, armW + 0.05], [0, -0.22, 0], shade(look.top, 1.2))
+        .box([armW - 0.025, armLen - 0.28, armW - 0.01], [0, -0.2 - (armLen - 0.28) / 2, 0], look.skin);
     } else {
       a.box([armW + 0.01, 0.22, armW + 0.03], [0, -0.05, 0], look.top).box([armW - 0.025, armLen - 0.24, armW - 0.01], [0, -0.14 - (armLen - 0.24) / 2, 0], look.skin);
     }
@@ -218,7 +328,9 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
 /** How far the hair or hat rises over the head pivot. */
 function hairTop(look: TownLook): number {
   if (look.hat === 'cook') return 0.84;
+  if (look.hat === 'helmet') return 0.81;
   if (look.hat === 'straw') return 0.64;
+  if (look.hat === 'kerchief') return 0.65;
   if (look.hairStyle === 'bun') return 0.66;
   if (look.hairStyle === 'cap') return 0.61;
   if (look.hairStyle === 'pony') return 0.7;
@@ -235,6 +347,16 @@ function addApron(b: PartBuilder, look: TownLook, bodyH: number, torsoW: number,
     .box([torsoW * 0.86, waist - bottom, 0.025], [0, (waist + bottom) / 2, lowD / 2 + 0.0125], c)
     .box([torsoW + 0.014, 0.035, torsoD + 0.014], [0, waist, 0], c)
     .box([torsoW * 0.3, 0.05, 0.03], [0, waist - 0.1, lowD / 2 + 0.03], shade(c, 0.9));
+  if (look.straps) {
+    // dungarees: two straps from the bib's corners over the shoulders and down the back, mustard buttons
+    for (const sx of [-1, 1]) {
+      const x = sx * torsoW * 0.24;
+      b.box([0.065, 0.1, 0.03], [x, bodyH - 0.05, torsoD / 2 + 0.015], c)
+        .box([0.065, 0.03, torsoD + 0.03], [x, bodyH + 0.005, 0], c)
+        .box([0.065, bodyH * 0.6, 0.03], [x, bodyH * 0.69, -torsoD / 2 - 0.015], c)
+        .box([0.045, 0.045, 0.02], [x, bodyH - 0.11, torsoD / 2 + 0.03], BUCKLE);
+    }
+  }
 }
 
 /** The head: one face-atlas mesh carrying the face box, the ears, the hair and the hat. */
@@ -337,6 +459,33 @@ function addHead(kit: Kit, head: THREE.Object3D, look: TownLook): void {
       .box([0.58, 0.18, 0.52], [0, 0.68, -0.01], hat)
       .box([0.5, 0.06, 0.44], [0, 0.79, -0.01], hat)
       .box([0.3, 0.04, 0.26], [0, 0.825, -0.01], hat);
+  } else if (look.hat === 'kerchief') {
+    // a low cloth cap over the crown, a hem across the forehead, a knot at the back with two short tails
+    b.box([0.57, 0.1, 0.52], [0, 0.5, -0.01], hat)
+      .box([0.5, 0.07, 0.46], [0, 0.58, -0.015], hat)
+      .box([0.36, 0.04, 0.32], [0, 0.63, -0.02], hat)
+      .box([0.58, 0.04, 0.53], [0, 0.455, -0.01], trim)
+      // coral dots on top, so from above it is never the cook's hat
+      .box([0.07, 0.02, 0.07], [-0.12, 0.655, 0.06], trim)
+      .box([0.07, 0.02, 0.07], [0.11, 0.655, -0.07], trim)
+      .box([0.07, 0.02, 0.07], [0.12, 0.62, 0.17], trim)
+      .box([0.07, 0.02, 0.07], [-0.21, 0.62, -0.1], trim)
+      .box([0.15, 0.11, 0.09], [0, 0.47, -0.29], hat)
+      .beam([0.03, 0.44, -0.3], [0.09, 0.3, -0.33], 0.075, hat, 0.04)
+      .beam([-0.03, 0.44, -0.3], [-0.09, 0.3, -0.33], 0.075, hat, 0.04);
+  } else if (look.hat === 'visor') {
+    // a band round the head and a peak tipped a little down over the eyes
+    // (a short peak tipped up: from the steep camera a longer one would hide the eyes)
+    b.box([0.565, 0.075, 0.515], [0, 0.47, -0.005], hat).box([0.46, 0.03, 0.11], [0, 0.49, 0.29], trim, [-0.3, 0, 0]);
+  } else if (look.hat === 'helmet') {
+    // a round toy helmet in steps, a coral crest from front to back, a little coral badge in front
+    b.box([0.58, 0.07, 0.53], [0, 0.46, -0.005], hat)
+      .box([0.56, 0.12, 0.51], [0, 0.55, -0.005], hat)
+      .box([0.46, 0.08, 0.42], [0, 0.645, -0.005], hat)
+      .box([0.3, 0.05, 0.28], [0, 0.705, -0.005], hat)
+      .box([0.08, 0.1, 0.44], [0, 0.765, -0.03], trim)
+      .box([0.08, 0.06, 0.08], [0, 0.73, 0.2], trim)
+      .box([0.1, 0.1, 0.03], [0, 0.55, 0.26], trim, [0, 0, Math.PI / 4]);
   }
 
   if (look.glasses) {

@@ -5,20 +5,31 @@
  * - townsfolk come by themselves into a free place of a house on the road, stroll along the road,
  *   eat at the restaurant and leave coins in its jar;
  * - the cook makes dishes from whatever the party put into the basket;
- * - a tap on a building does one thing; the hall opens the town's book, the restaurant its basket.
+ * - a tap on a building does one thing; the hall opens the town's book, the restaurant its basket;
+ * - some of the townsfolk work: a place of work is open while one of them stands in it;
+ * - townsfolk wish for things (a picture over the head); a granted wish lights a stud of the hall's
+ *   joy ring, a full ring raises the town's level; deeds done out in the world open new buildings;
+ * - a monster by the town sends everyone indoors until it is gone; a guard on a tower shoots at it.
  * Only the town the party stands in lives; nothing is spent or earned while they are away.
  */
 import * as THREE from 'three';
+import { Arrow, type Monster } from '../actors/entities';
 import { RESTAURANT } from '../assets/city';
+import { WORK } from '../assets/cityWork';
+import { createArrow } from '../assets/props';
 import { BUILDINGS, type BuildingId } from '../content/buildings';
 import {
-  CITY, CITY_GARDENS, CITY_GARDEN_PRICE, CITY_MOST, CITY_PRICES, CITY_START, CITY_START_FOOD, PRODUCT_PRICES,
-  advanceJob, arrive, buyProduct, canUpgrade, collectJar, cookTakes, dishCount, finishMeal, isCity, isDish, nextDish,
-  newCityObject, pantrySize, places, reserveMeal, spend, startJob, townAt, transfer, upgrade, upgradePrice,
-  type CityKind, type CityObject, type CityThing, type Resident, type Town,
+  CITY, CITY_GARDENS, CITY_GARDEN_PRICE, CITY_MOST, CITY_PRICES, CITY_START, CITY_START_FOOD, JOBS, PRODUCT_PRICES, SELL_PRICES,
+  advanceJob, arrive, buyProduct, canUpgrade, cheer, collectJar, cookTakes, dishCount, finishMeal, fountainCheers, giftReady, guardWin,
+  isCity, isDish, levelOf, nextDish, newCityObject, pantrySize, reserveMeal, sell, spend, staff, startJob, takeGift, takesNewcomer,
+  townAt, transfer, upgrade, upgradePrice, workerOf,
+  type CityKind, type CityObject, type CityThing, type Job, type Resident, type Town, type Wish,
 } from '../content/city';
+import { HERO_STATS } from '../content/heroes';
 import type { LineId } from '../content/lines';
 import { PRODUCTS } from '../content/recipes';
+import { DEEDS, deedOf, deedStuds, finishDeeds, startDeeds, type DeedCounts } from '../content/townDeeds';
+import { WISHES, WISH_BUILDINGS, addTo, bringTo, countDefeat, dropWishes, grant, nextWish, wishDone, wishDue, wishOf, type WishWorld } from '../content/townWishes';
 import { roadState, route, spread, tileAt, tileCentre, touching, type RoadSite, type RoadState } from '../content/townRoads';
 import type { CharacterModel, ItemId, ModelAction } from '../contracts';
 import type { Ctx } from '../core/ctx';
@@ -31,16 +42,25 @@ import { voice } from '../voice/voice';
 import { setCitySafe } from './citySafety';
 import { pushCarried } from './effects';
 import { addToKit, kitTaken, owned, pushHud, selectedBuilding, standingWhere, type Standing } from './kit';
+import { damageMonster } from './combat';
 import { writeSave } from './save';
+import { musicNear, runWave, type Wave } from './tasks';
 import { debugLayTo, dropRoads, initTownRoads, redrawRoads, roadCell, roadTiles, roadsVersion, setWet, updateTownRoads, useRoads } from './townRoads';
 
 const SPEED = 1.6;
 /** How far a tap on a building is heard from, and how close the hero stands to make it better. */
 const TAP_REACH = 16;
-const COOKS = 2;
+/** The figures of those who work, as many as there may be places of each kind. */
+const CREW: Record<Job, number> = { cook: 2, keeper: 1, baker: 1, farmer: 1, guard: 2 };
 const HUD = `${import.meta.env.BASE_URL}hud/`;
-/** What the hall sells, in the book's order. */
-const SHOP: readonly BuildingId[] = ['city_house', 'city_restaurant', 'city_well', 'city_tower', 'garden'];
+/** What the hall's book shows, in its order: kinds not opened yet stand there as silhouettes with their deed. */
+const SHOP: readonly BuildingId[] = ['city_house', 'city_restaurant', 'city_well', 'city_shop', 'city_tower', 'city_bakery', 'city_farm', 'city_fountain', 'city_guard', 'garden'];
+/** A monster this close to a building on the road, or to the road itself: the town waits indoors. */
+const ALARM = { building: 7, road: 4 };
+/** A guard sees this far from the tower and shoots this often (seconds). */
+const GUARD = { reach: 12, every: 1.6 };
+/** What plays music, for the «music» wish. */
+const MUSIC: readonly BuildingId[] = ['boombox', 'bigspeaker', 'djconsole', 'jukebox', 'turntable', 'speakerwall', 'wheelspeaker'];
 
 type State = 'home' | 'come' | 'out' | 'stand' | 'back' | 'toEat' | 'eat';
 /** A townsperson as the game shows them (the save keeps only who they are, their home and their meal). */
@@ -68,15 +88,21 @@ let tick = 0;
 let arriveIn = 0;
 const minds = new Map<number, Mind>();
 const folk: CharacterModel[] = [];
-const cooks: CharacterModel[] = [];
-const cookAction: ModelAction[] = [];
+const crew = new Map<Job, CharacterModel[]>();
+const crewAction = new Map<CharacterModel, ModelAction>();
+/** Monsters by the town: everyone is indoors. */
+let alarm = false;
+/** The defence a wish asked for. */
+const wave: Wave = { wave: new Set(), waveT: 0 };
+let guardT = 0;
+let deedT = 0;
 const counters = new Map<string, { sig: string; root: THREE.Group }>();
 /** The restaurant whose basket is open: its cook waits until the child is done. */
 let basket: string | null = null;
 let gave = false;
 let bookTab = 0;
 let chosen: BuildingId | null = null;
-let needs: { at: THREE.Vector3; img: string; d: number }[] = [];
+let needs: { at: THREE.Vector3; img: string; d: number; n?: number; lift?: number }[] = [];
 let lastChat = -1e9;
 let needsShown = false;
 const tmp = new THREE.Vector3();
@@ -93,7 +119,14 @@ function chat(id: LineId): void {
   voice.say(id, { priority: 2 });
 }
 const woman = (r: Resident): boolean => r.look % 2 === 1;
-const line = (base: 'town_hello' | 'town_arrive' | 'town_hungry' | 'town_yum' | 'town_home', r: Resident): LineId => `${base}_${woman(r) ? 'f' : 'm'}` as LineId;
+const line = (base: 'town_hello' | 'town_arrive' | 'town_hungry' | 'town_yum' | 'town_home' | 'wish_thanks' | `wish_${Wish['kind']}`, r: Resident): LineId => `${base}_${woman(r) ? 'f' : 'm'}` as LineId;
+/** A second line after the one being said (a reward's line after the cheer). */
+const later = (id: LineId, ms = 2600) => setTimeout(() => voice.say(id, { priority: 6, interrupt: true }), ms);
+const once = (ctx: Ctx, id: LineId): boolean => {
+  if (ctx.save.said.includes(id)) return false;
+  ctx.save.said.push(id);
+  return true;
+};
 
 function object(ctx: Ctx, s: Standing): CityObject {
   if (!s.rec.uid || !ctx.save.city.objects[s.rec.uid]) s.rec.uid = newCityObject(ctx.save.city, s.card.id as CityThing).uid;
@@ -101,7 +134,16 @@ function object(ctx: Ctx, s: Standing): CityObject {
 }
 const doorOf = (s: Standing): [number, number] => [s.centre.x, s.rec.z + s.card.size[1] + 0.55];
 const at = (s: Standing, p: readonly [number, number, number], out = new THREE.Vector3()): THREE.Vector3 => out.set(s.centre.x + p[0], s.centre.y + p[1], s.centre.z + p[2]);
-const jarOf = (s: Standing, out = new THREE.Vector3()): THREE.Vector3 => at(s, RESTAURANT.jar, out);
+/** Where the coins of a place wait: a restaurant's or a bakery's jar, a guard tower's box. */
+const jarOf = (s: Standing, out = new THREE.Vector3()): THREE.Vector3 =>
+  at(s, s.card.id === 'city_bakery' ? WORK.city_bakery.jar : s.card.id === 'city_guard' ? WORK.city_guard.gift : RESTAURANT.jar, out);
+const giftOf = (s: Standing, out = new THREE.Vector3()): THREE.Vector3 => at(s, s.card.id === 'city_farm' ? WORK.city_farm.gift : WORK.city_bakery.gift, out);
+const seatOf = (s: Standing, seat: number, out = new THREE.Vector3()): THREE.Vector3 => {
+  const seats: readonly (readonly [number, number, number])[] = s.card.id === 'city_bakery' ? WORK.city_bakery.seats : RESTAURANT.seats;
+  return at(s, seats[seat] ?? seats[0], out);
+};
+const hallSite = (): Standing | undefined => (town?.hall ? siteOf(town.hall) : undefined);
+const staffed = (o: CityObject): boolean => !JOBS[o.kind] || (!!town && !!workerOf(town, o.uid));
 const ground = (ctx: Ctx, x: number, z: number): number => ctx.world.groundHeight(Math.floor(x), Math.floor(z)) + (roadCell(Math.floor(x), Math.floor(z)) ? 0.09 : 0);
 const near = (ctx: Ctx, p: THREE.Vector3, d: number): boolean => Math.hypot(p.x - ctx.player.pos.x, p.z - ctx.player.pos.z) < d;
 const joined = (s: Standing): boolean => awake && !!s.rec.uid && roads.joined.has(s.rec.uid);
@@ -129,10 +171,15 @@ export function initCity(ctx: Ctx): void {
     return model;
   };
   for (let i = 0; i < CITY.looks; i++) folk.push(hidden(`town_${i}`));
-  for (let i = 0; i < COOKS; i++) {
-    cooks.push(hidden('town_cook'));
-    cookAction.push('idle');
-  }
+  for (const [job, n] of Object.entries(CREW) as [Job, number][]) crew.set(job, [...Array(n)].map(() => hidden(`town_${job}`)));
+  // what the deeds count, from the day the town began
+  events.on('garden:water', () => void (city.unlocked && city.counts.watered++));
+  events.on('garden:harvest', () => void (city.unlocked && city.counts.harvests++));
+  events.on('cook:done', () => void (city.unlocked && city.counts.cooked++));
+  // a monster beaten by the party counts for a wish, wherever the party is
+  events.on('monster:defeated', ({ kind }) => {
+    for (const t of city.towns) if (countDefeat(t, kind)) dirty = true;
+  });
   const moved = () => {
     dirty = true;
     redrawRoads();
@@ -144,9 +191,13 @@ export function initCity(ctx: Ctx): void {
 
 // ─── the town the party is in ───────────────────────────────────────────────
 
+function hideCrew(): void {
+  for (const list of crew.values()) for (const m of list) m.root.visible = false;
+}
+
 function hideAll(ctx: Ctx): void {
   for (const m of folk) m.root.visible = false;
-  for (const m of cooks) m.root.visible = false;
+  hideCrew();
   for (const c of counters.values()) c.root.removeFromParent();
   counters.clear();
   if (needsShown) {
@@ -162,6 +213,9 @@ function enter(ctx: Ctx, t: Town | null): void {
   sites = [];
   gates.clear();
   awake = false;
+  alarm = false;
+  wave.wave.clear();
+  wave.waveT = 0;
   hideAll(ctx);
   useRoads(ctx, t, false);
   if (!t) {
@@ -200,12 +254,31 @@ function rebuild(ctx: Ctx): void {
     if (gate !== undefined) gates.set(site.uid, gate);
   }
   setWet(roads.wet);
-  setCitySafe(sites.filter((s) => s.card.id === 'city_hall' || (joined(s) && (s.card.id === 'city_house' || s.card.id === 'city_restaurant'))).map((s) => s.centre));
+  const safe = (s: Standing): boolean => {
+    const kind = s.card.id;
+    if (kind === 'city_hall') return true;
+    if (!joined(s)) return false;
+    return kind === 'city_house' || kind === 'city_restaurant' || (kind === 'city_guard' && staffed(object(ctx, s)));
+  };
+  setCitySafe(sites.filter(safe).map((s) => s.centre));
   for (const s of sites) {
     const o = object(ctx, s);
+    const on = joined(s);
+    const open = on && staffed(o);
     const atHome = t.residents.filter((r) => r.home === o.uid && (minds.get(r.id)?.state ?? 'home') === 'home').length;
     s.extra.level = o.level;
-    s.extra.town = { joined: joined(s), water: roads.water.has(o.uid), lit: joined(s) ? atHome : 0, dishes: dishCount(o), jar: o.jar, cooking: !!o.job };
+    s.extra.town = {
+      joined: on,
+      water: roads.water.has(o.uid),
+      lit: on ? atHome : 0,
+      dishes: dishCount(o),
+      jar: o.jar / CITY.jar,
+      cooking: !!o.job && open,
+      staffed: open,
+      gift: open && (giftReady(o, ctx.save.day) || (o.kind === 'city_guard' && o.jar > 0)),
+      level: t.level,
+      joy: t.joy,
+    };
     if (o.kind === 'city_tower') s.extra.waterFill = roads.water.has(o.uid) ? 1 : 0;
   }
   showCounters(ctx);
@@ -249,35 +322,72 @@ function findNeeds(ctx: Ctx): void {
   for (const s of sites) {
     const o = object(ctx, s);
     if (o.kind === 'city_hall') continue;
+    const job = JOBS[o.kind];
+    const coin = (from: number) => {
+      if (o.jar >= from) needs.push({ at: jarOf(s).setY(s.centre.y + (o.kind === 'city_guard' ? 1.2 : 1.5)), img: `${HUD}coin.png`, d: 0 });
+    };
     if (!awake) needs.push({ at: roof(s), img: `${HUD}b-city_hall.png`, d: 0 });
     else if (!roads.joined.has(o.uid)) needs.push({ at: roof(s), img: `${HUD}b-city_road.png`, d: 0 });
+    else if (job && !workerOf(t, o.uid)) needs.push({ at: roof(s), img: ctx.portraits.jobs[job], d: 0 });
     else if (o.kind === 'city_restaurant') {
-      if (o.jar >= CITY.jarShow) needs.push({ at: jarOf(s).setY(s.centre.y + 1.5), img: `${HUD}coin.png`, d: 0 });
+      coin(CITY.jarShow);
       if (!dishCount(o) && !o.job && !nextDish(o.stock)) needs.push({ at: roof(s), img: ctx.portraits.items.carrot, d: 0 });
+    } else if (o.kind === 'city_bakery' || o.kind === 'city_farm') {
+      if (o.kind === 'city_bakery') coin(CITY.jarShow / 2);
+      if (giftReady(o, ctx.save.day)) needs.push({ at: giftOf(s).setY(s.centre.y + 1.4), img: ctx.portraits.items[o.kind === 'city_bakery' ? 'babusia_pie' : 'egg'], d: 0 });
+    } else if (o.kind === 'city_guard') coin(CITY.guardCoins * 3);
+    else if ((o.kind === 'city_house' && levelOf(t).water && !roads.water.has(o.uid)) || (o.kind === 'city_fountain' && !roads.water.has(o.uid))) {
+      needs.push({ at: roof(s), img: `${HUD}b-city_well.png`, d: 0 });
     }
+  }
+  // what the townsfolk wish for: over the asker's head, or over their door while they are indoors
+  for (const w of t.wishes) {
+    const r = t.residents.find((x) => x.id === w.who);
+    const home = r ? siteOf(r.home) : undefined;
+    if (!r || !home) continue;
+    const m = minds.get(r.id);
+    const out = m && m.state !== 'home';
+    const [dx, dz] = doorOf(home);
+    needs.push({ at: out ? m.pos : new THREE.Vector3(dx, home.centre.y, dz), img: wishPicture(ctx, w), d: -1, n: Math.ceil(w.goal - w.have), lift: out ? 2.3 : 2.9 });
   }
   // hungry people out in the street with nowhere to eat: a plate over two heads at most
   let hungry = 0;
   for (const r of t.residents) {
     const m = minds.get(r.id);
-    if (hungry >= 2 || !m || m.state === 'home' || r.meal || r.hunger < CITY.mealSeconds) continue;
+    if (hungry >= 2 || !m || m.state === 'home' || r.meal || r.hunger < CITY.mealSeconds || wishOf(t, r.id)) continue;
     hungry++;
-    needs.push({ at: m.pos, img: ctx.portraits.items.borscht, d: -1 });
+    needs.push({ at: m.pos, img: ctx.portraits.items.borscht, d: -1, lift: 2.3 });
   }
+}
+
+/** A wish as a picture: the thing, the building, the monster; a guard tower for a defence, a note for music. */
+function wishPicture(ctx: Ctx, w: Wish): string {
+  if (w.kind === 'bring') return ctx.portraits.items[w.what as ItemId] ?? `${HUD}coin.png`;
+  if (w.kind === 'place') return `${HUD}${BUILDINGS[w.what as BuildingId]?.sprite ?? 'b-tent'}.png`;
+  if (w.kind === 'defeat') return ctx.portraits.monsters[w.what as keyof typeof ctx.portraits.monsters] ?? ctx.portraits.monsters.zombie;
+  return w.kind === 'defend' ? `${HUD}b-city_guard.png` : `${HUD}note.png`;
+}
+
+/** A deed as a picture: what to do out in the world. */
+function deedPicture(ctx: Ctx, kind: CityThing): string {
+  if (kind === 'city_tower') return `${HUD}b-garden.png`;
+  if (kind === 'city_bakery') return ctx.portraits.items.borscht;
+  if (kind === 'city_farm') return ctx.portraits.items.carrot;
+  return kind === 'city_fountain' ? `${HUD}note.png` : ctx.portraits.monsters.zombie;
 }
 
 function pushNeeds(ctx: Ctx): void {
   const p = ctx.player.pos;
-  const out: { x: number; y: number; img: string }[] = [];
+  const out: { x: number; y: number; img: string; n?: number }[] = [];
   for (const n of needs) n.d = Math.hypot(n.at.x - p.x, n.at.z - p.z);
   for (const n of [...needs].sort((a, b) => a.d - b.d)) {
     if (out.length >= 6 || n.d > 26) break;
     // a person's bubble rides over their head
     tmp.copy(n.at);
-    if (n.at.y < p.y + 2.2 && n.img !== `${HUD}coin.png`) tmp.y += 2.3;
+    tmp.y += n.lift ?? 0;
     tmp.project(ctx.camera);
     if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) continue;
-    out.push({ x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight, img: n.img });
+    out.push({ x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight, img: n.img, n: n.n });
   }
   if (!out.length && !needsShown) return;
   needsShown = out.length > 0;
@@ -288,7 +398,22 @@ function pushNeeds(ctx: Ctx): void {
 
 function second(ctx: Ctx): void {
   const t = town!;
-  const restaurants = sites.filter((s) => s.card.id === 'city_restaurant' && joined(s));
+  // a monster by the town: everyone waits indoors, and nothing is cooked or wished for until it is gone
+  const was = alarm;
+  alarm = ctx.monsters.some((m) => m.alive && m.state !== 'dance' && !m.card.shy && inStreet(m.pos.x, m.pos.z));
+  if (alarm !== was) dirty = true;
+  if (alarm && !was && !t.wishes.some((w) => w.kind === 'defend')) chat('town_alarm');
+  // who works where
+  const onRoad = (r: Resident): boolean => {
+    const home = siteOf(r.home);
+    return !!home && joined(home);
+  };
+  if (staff(t, sites.filter(joined).map((s) => object(ctx, s)), onRoad)) dirty = true;
+  if (dropWishes(t)) dirty = true;
+  wishes(ctx);
+  if (alarm) return;
+  const eateries = (kind: CityThing) => sites.filter((s) => s.card.id === kind && joined(s) && staffed(object(ctx, s)));
+  const restaurants = eateries('city_restaurant');
   for (const s of restaurants) {
     const o = object(ctx, s);
     if (basket !== o.uid) startJob(o);
@@ -306,18 +431,33 @@ function second(ctx: Ctx): void {
     if (!home || !joined(home)) continue;
     r.hunger = Math.min(CITY.mealSeconds, r.hunger + 1);
     if (r.meal || r.hunger < CITY.mealSeconds) continue;
-    for (const s of restaurants) {
+    // a dish at the restaurant first; otherwise a bun at the bakery
+    for (const s of [...restaurants, ...eateries('city_bakery')]) {
       if (!reserveMeal(t, r, object(ctx, s))) continue;
       dirty = true;
       break;
     }
   }
-  // someone new for a house with a free place
-  const free = sites.find((s) => {
-    if (s.card.id !== 'city_house' || !joined(s)) return false;
+  // a fountain with water cheers the town once a day
+  for (const s of sites) {
     const o = object(ctx, s);
-    return t.residents.filter((r) => r.home === o.uid).length < places(o, roads.water.has(o.uid));
-  });
+    if (o.kind !== 'city_fountain' || !joined(s) || !roads.water.has(o.uid) || !fountainCheers(o, ctx.save.day)) continue;
+    ctx.effects.ring(tmp.copy(s.centre).setY(s.centre.y + 0.4), 0x3d9be9, 2.2);
+    if (near(ctx, s.centre, 20)) sfx.play('splash');
+    joy(ctx);
+  }
+  // a new wish
+  if (wishDue(t, 1)) {
+    // those who work wish too (their picture is over their door): in a small town everyone may have a job
+    const w = nextWish(t, wishWorld(ctx), onRoad);
+    if (w) {
+      dirty = true;
+      sfx.play('sticker', { pitch: 1.5, volume: 0.6 });
+      if (once(ctx, 'wish_first')) say('wish_first');
+    } else t.wishIn = 10;
+  }
+  // someone new for a house with a free place
+  const free = sites.find((s) => s.card.id === 'city_house' && joined(s) && takesNewcomer(t, object(ctx, s), roads.water.has(s.rec.uid!)));
   if (free && t.residents.length < CITY.residents) {
     arriveIn -= 1;
     if (arriveIn <= 0) {
@@ -356,6 +496,171 @@ function welcome(ctx: Ctx, r: Resident, home: Standing): void {
     chat(line('town_arrive', r));
   }
 }
+
+/** In the town's street: by a building on the road, or by the road itself. */
+function inStreet(x: number, z: number): boolean {
+  if (sites.some((s) => joined(s) && Math.hypot(x - s.centre.x, z - s.centre.z) < ALARM.building)) return true;
+  for (const key of roadTiles()) {
+    const [tx, tz] = tileCentre(key);
+    if (Math.abs(x - tx) < ALARM.road && Math.abs(z - tz) < ALARM.road) return true;
+  }
+  return false;
+}
+
+// ─── wishes, the joy ring, deeds ────────────────────────────────────────────
+
+/** What a wish may ask for right now. */
+function wishWorld(ctx: Ctx): WishWorld {
+  const t = town!;
+  const inTown = (id: string) => standingWhere((c) => c.id === id).some((s) => Math.hypot(s.centre.x - t.x, s.centre.z - t.z) <= CITY.radius);
+  return {
+    met: Object.keys(ctx.save.defeated).filter((k) => (ctx.save.defeated[k as keyof typeof ctx.save.defeated] ?? 0) > 0),
+    spare: WISH_BUILDINGS.filter((id) => (ctx.save.kit[id as BuildingId] ?? 0) > 0 && !inTown(id)),
+    music: MUSIC.some((id) => owned(ctx, id) > 0),
+  };
+}
+
+/** Once a second: the wishes that count by themselves, and thanks for the ones that are done. */
+function wishes(ctx: Ctx): void {
+  const t = town!;
+  const hall = hallSite();
+  for (const w of [...t.wishes]) {
+    if (w.kind === 'place' && standingWhere((c) => c.id === w.what).some((s) => Math.hypot(s.centre.x - t.x, s.centre.z - t.z) <= CITY.radius)) addTo(w, w.goal);
+    if (w.kind === 'music' && hall && musicNear(hall.centre, WISHES.musicReach)) {
+      addTo(w, 1);
+      dirty = true;
+    }
+    if (w.kind !== 'bring' && wishDone(w)) fulfil(ctx, w);
+  }
+}
+
+/** The defence a wish asked for: monsters come at the town from its edge until all of them are beaten. */
+function defence(ctx: Ctx, dt: number): void {
+  const w = town!.wishes.find((x) => x.kind === 'defend');
+  const hall = hallSite();
+  if (!w || !hall || wishDone(w)) return;
+  const beaten = runWave(ctx, wave, hall.centre, w.goal - w.have, { from: WISHES.waveFrom, near: CITY.radius, atOnce: WISHES.waveAtOnce, line: 'wish_wave' }, dt);
+  if (!beaten) return;
+  addTo(w, beaten);
+  dirty = true;
+  if (wishDone(w)) {
+    fulfil(ctx, w);
+    later('wish_wave_done', 5200);
+  }
+}
+
+/** The asker's thanks: coins, now and then a product, and a stud of the joy ring. */
+function fulfil(ctx: Ctx, w: Wish): void {
+  const t = town!;
+  const r = t.residents.find((x) => x.id === w.who);
+  const got = grant(ctx.save, t, w);
+  if (!got) return;
+  const m = r ? minds.get(r.id) : undefined;
+  const home = r ? siteOf(r.home) : undefined;
+  if (m && m.state !== 'home') tmp2.copy(m.pos);
+  else if (home) tmp2.set(doorOf(home)[0], home.centre.y, doorOf(home)[1]);
+  else tmp2.copy(ctx.player.pos);
+  ctx.effects.coinBurst(tmp.copy(tmp2).setY(tmp2.y + 1.4), got.coins);
+  ctx.effects.poof(tmp, 0xffd23a, 12);
+  sfx.play('coin');
+  if (m) m.waved = false;
+  if (r) say(line('wish_thanks', r));
+  joy(ctx);
+  changed(ctx);
+  writeSave(ctx.save);
+}
+
+/** One more stud on the hall; a full ring raises the town. */
+function joy(ctx: Ctx): void {
+  const t = town!;
+  const hall = hallSite();
+  const res = cheer(ctx.save, t);
+  dirty = true;
+  if (hall) ctx.effects.sparkle(tmp.copy(hall.centre).setY(hall.centre.y + 3), 0xffd23a);
+  sfx.play('sticker', { pitch: 1.4 });
+  if (res === 'stud') {
+    if (once(ctx, 'town_joy')) later('town_joy');
+    return;
+  }
+  // the ring is full
+  const at = hall?.centre ?? ctx.player.pos;
+  ctx.effects.ring(at, 0xffd23a, 3.2);
+  ctx.effects.poof(tmp.copy(at).setY(at.y + 2.4), 0xffd23a, 26);
+  ctx.player.model.play('cheer');
+  setTimeout(() => sfx.play('sticker', { pitch: 1.1 }), 300);
+  if (res === 'level') later(`town_level_${t.level}` as LineId);
+  else {
+    events.emit('coins:changed', { coins: ctx.save.coins });
+    later('town_ring');
+  }
+}
+
+/** Deeds: counted wherever the party is; one done opens its building in the hall's book and puts the first into the box. */
+function deeds(ctx: Ctx): void {
+  const city = ctx.save.city;
+  if (!city.towns.length) return;
+  const counts = deedCounts(ctx);
+  startDeeds(city, counts);
+  const done = finishDeeds(city, counts);
+  if (!done.length) return;
+  for (const kind of done) addToKit(ctx, kind);
+  ctx.hud.kitBump();
+  sfx.play('sticker');
+  ctx.effects.ring(ctx.player.pos, 0xffd23a, 2.4);
+  ctx.effects.poof(tmp.copy(ctx.player.pos).setY(ctx.player.pos.y + 1.2), 0xffd23a, 22);
+  ctx.player.model.play('cheer');
+  say('deed_done');
+  const about = BUILDINGS[done[0]].firstLine;
+  if (about) later(about, 3200);
+  pushHud(ctx);
+  writeSave(ctx.save);
+}
+const deedCounts = (ctx: Ctx): DeedCounts => ({ ...ctx.save.city.counts, danced: ctx.save.stats.danced, zombies: ctx.save.defeated.zombie ?? 0 });
+
+// ─── the guard ──────────────────────────────────────────────────────────────
+
+/** A guard on a tower shoots at the nearest monster. Its wins put coins into the tower's box and count for nothing else. */
+function guards(ctx: Ctx, dt: number): void {
+  guardT += dt;
+  if (guardT < GUARD.every) return;
+  guardT = 0;
+  for (const s of sites) {
+    if (s.card.id !== 'city_guard' || !joined(s)) continue;
+    const o = object(ctx, s);
+    if (!staffed(o)) continue;
+    const from = at(s, WORK.city_guard.worker, new THREE.Vector3());
+    from.y += 1.1;
+    let target: Monster | null = null;
+    let best = GUARD.reach;
+    for (const m of ctx.monsters) {
+      if (!m.alive || m.state === 'dance' || m.card.shy) continue;
+      const d = Math.hypot(m.pos.x - from.x, m.pos.z - from.z);
+      if (d < best) {
+        best = d;
+        target = m;
+      }
+    }
+    if (!target) continue;
+    const obj = createArrow(ctx.skin);
+    obj.position.copy(from);
+    ctx.scene.add(obj);
+    const a = new Arrow(obj, from);
+    // a monster of the town's own defence is everyone's; any other is nobody's win
+    a.nobodys = !wave.wave.has(target);
+    a.by = ctx.player;
+    a.damage = HERO_STATS.arrowDamage;
+    a.vel.set(target.pos.x - from.x, target.pos.y + target.body.height * 0.5 - from.y, target.pos.z - from.z).normalize().multiplyScalar(HERO_STATS.arrowSpeed);
+    a.onHit = (hit) => {
+      if (hit.alive || !a.nobodys || !guardWin(o)) return;
+      ctx.effects.sparkle(jarOf(s, tmp).setY(s.centre.y + 0.8), 0xffd23a);
+      dirty = true;
+    };
+    ctx.arrows.push(a);
+    guardYaw.set(o.uid, Math.atan2(target.pos.x - from.x, target.pos.z - from.z));
+    if (near(ctx, s.centre, 18)) sfx.play('arrow', { volume: 0.4 });
+  }
+}
+const guardYaw = new Map<string, number>();
 
 // ─── townsfolk ──────────────────────────────────────────────────────────────
 
@@ -440,13 +745,10 @@ function residents(ctx: Ctx, dt: number): void {
   const used = new Set<number>();
   for (const r of t.residents) {
     const home = siteOf(r.home);
-    const model = used.has(r.look) ? null : folk[r.look];
-    if (model) used.add(r.look);
     const gate = gates.get(r.home);
-    if (!home || !joined(home) || gate === undefined) {
-      // the house is packed away or off the road: they wait indoors, and a meal already taken is eaten there
+    if (!home || !joined(home) || gate === undefined || r.job) {
+      // the house is packed away or off the road, or they are at work: a meal already taken is eaten where they are
       minds.delete(r.id);
-      if (model) model.root.visible = false;
       eatAtHome(ctx, t, r, dt);
       continue;
     }
@@ -455,10 +757,19 @@ function residents(ctx: Ctx, dt: number): void {
     const table = dining && joined(dining) ? gates.get(r.meal!.at) : undefined;
     let speed = 0;
     let action: ModelAction = 'idle';
+    // a monster by the town: whoever is out hurries home
+    if (alarm && (m.state === 'out' || m.state === 'stand' || m.state === 'toEat')) {
+      m.path = wayFrom(m, gate, gate, doorOf(home)) ?? [doorOf(home)];
+      m.state = 'back';
+    }
     switch (m.state) {
       case 'home': {
+        if (alarm) {
+          eatAtHome(ctx, t, r, dt);
+          break;
+        }
         if (r.meal) {
-          const seat = dining && table !== undefined && out < CITY.walkers ? at(dining, RESTAURANT.seats[r.meal.seat] ?? RESTAURANT.seats[0], tmp2) : null;
+          const seat = dining && table !== undefined && out < CITY.walkers ? seatOf(dining, r.meal.seat, tmp2) : null;
           const path = seat ? way(gate, table!, [seat.x, seat.z]) : null;
           if (path) {
             m.path = path;
@@ -484,8 +795,8 @@ function residents(ctx: Ctx, dt: number): void {
       }
       case 'come':
       case 'back':
-        speed = SPEED;
-        if (step(ctx, m, dt)) {
+        speed = alarm ? SPEED * 1.8 : SPEED;
+        if (step(ctx, m, alarm ? dt * 1.8 : dt)) {
           if (m.state === 'come') {
             ctx.effects.poof(tmp.copy(m.pos).setY(m.pos.y + 1), 0xffe3a3, 8);
             if (near(ctx, m.pos, 12)) chat(line('town_hello', r));
@@ -498,7 +809,7 @@ function residents(ctx: Ctx, dt: number): void {
       case 'out':
         speed = SPEED;
         if (r.meal && table !== undefined && dining) {
-          const seat = at(dining, RESTAURANT.seats[r.meal.seat] ?? RESTAURANT.seats[0], tmp2);
+          const seat = seatOf(dining, r.meal.seat, tmp2);
           const path = wayFrom(m, gate, table, [seat.x, seat.z]);
           if (path) {
             m.path = path;
@@ -520,7 +831,8 @@ function residents(ctx: Ctx, dt: number): void {
           action = 'cheer';
           if (!m.waved) {
             m.waved = true;
-            if (near(ctx, m.pos, 4.5)) chat(line(r.hunger >= CITY.mealSeconds && !r.meal ? 'town_hungry' : 'town_hello', r));
+            const wish = wishOf(t, r.id);
+            if (near(ctx, m.pos, 4.5)) chat(line(wish ? `wish_${wish.kind}` : r.hunger >= CITY.mealSeconds && !r.meal ? 'town_hungry' : 'town_hello', r));
           }
         }
         if (m.wait > 0 && !r.meal) break;
@@ -534,8 +846,8 @@ function residents(ctx: Ctx, dt: number): void {
         if (!r.meal) m.state = 'stand';
         else if (step(ctx, m, dt)) {
           m.state = 'eat';
-          // two at each table, facing it across
-          m.yaw = r.meal.seat % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
+          // two at each table, facing it across; at the bakery, facing its window
+          m.yaw = dining?.card.id === 'city_bakery' ? Math.PI : r.meal.seat % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
         }
         break;
       case 'eat': {
@@ -564,10 +876,12 @@ function residents(ctx: Ctx, dt: number): void {
         break;
       }
     }
-    if (!model) continue;
-    const shown = m.state !== 'home';
-    model.root.visible = shown;
+    // two with the same look are never out at once: the second waits to be seen
+    const shown = m.state !== 'home' && !used.has(r.look);
     if (!shown) continue;
+    used.add(r.look);
+    const model = folk[r.look];
+    model.root.visible = true;
     if (action !== m.action) {
       model.play(action);
       m.action = action;
@@ -591,26 +905,29 @@ function eatAtHome(ctx: Ctx, t: Town, r: Resident, dt: number): void {
   dirty = true;
 }
 
-/** The cooks stand behind their counters and stir while a dish is on the stove. */
-function showCooks(ctx: Ctx, dt: number): void {
-  const spot = (RESTAURANT as { cook?: [number, number, number] }).cook ?? [0, 0, -0.55];
-  let i = 0;
+/** Those who work stand in their places: the cook stirs while a dish is on the stove, the guard turns to what he shoots at. */
+function showCrew(ctx: Ctx, dt: number): void {
+  const t = town!;
+  const n = new Map<Job, number>();
   for (const s of sites) {
-    if (i >= cooks.length) break;
-    if (s.card.id !== 'city_restaurant' || !joined(s) || s.age < 0.6) continue;
-    const model = cooks[i];
-    const action: ModelAction = object(ctx, s).job ? 'stir' : 'idle';
-    if (action !== cookAction[i]) {
+    const job = JOBS[s.card.id as CityThing];
+    if (!job || !joined(s) || s.age < 0.6 || !s.rec.uid || !workerOf(t, s.rec.uid)) continue;
+    const i = n.get(job) ?? 0;
+    const model = crew.get(job)?.[i];
+    if (!model) continue;
+    n.set(job, i + 1);
+    const o = object(ctx, s);
+    const action: ModelAction = job === 'cook' && o.job && !alarm ? 'stir' : 'idle';
+    if (action !== crewAction.get(model)) {
       model.play(action);
-      cookAction[i] = action;
+      crewAction.set(model, action);
     }
-    at(s, spot, model.root.position);
-    model.root.rotation.y = 0;
+    at(s, job === 'cook' ? RESTAURANT.cook : WORK[s.card.id as keyof typeof WORK].worker, model.root.position);
+    model.root.rotation.y = job === 'guard' ? (guardYaw.get(o.uid) ?? 0) : 0;
     model.root.visible = true;
     model.update(dt, 0);
-    i++;
   }
-  for (; i < cooks.length; i++) cooks[i].root.visible = false;
+  for (const [job, list] of crew) for (let i = n.get(job) ?? 0; i < list.length; i++) list[i].root.visible = false;
 }
 
 // ─── the child's hands ──────────────────────────────────────────────────────
@@ -627,12 +944,38 @@ function emptyJar(ctx: Ctx, s: Standing): boolean {
   if (!n) return false;
   ctx.effects.coinBurst(jarOf(s, tmp).setY(s.centre.y + 1), Math.min(n, 12));
   sfx.play('coin');
-  if (!ctx.save.said.includes('city_jar')) {
-    ctx.save.said.push('city_jar');
-    say('city_jar');
-  }
+  const first: LineId = s.card.id === 'city_guard' ? 'town_guard_box' : 'city_jar';
+  if (once(ctx, first)) say(first);
   changed(ctx);
   return true;
+}
+
+/** The bakery's pie or the farm's basket goes to the party. */
+function takeGiftNow(ctx: Ctx, s: Standing): boolean {
+  const o = object(ctx, s);
+  if (!staffed(o) || !takeGift(ctx.save, o, ctx.save.day)) return false;
+  ctx.effects.poof(giftOf(s, tmp).setY(s.centre.y + 0.9), 0xffe3a3, 12);
+  ctx.effects.sparkle(tmp, 0xffd23a);
+  sfx.play('pickup', { pitch: 1.1 });
+  const first: LineId = o.kind === 'city_bakery' ? 'town_bakery_gift' : 'town_farm_gift';
+  if (once(ctx, first)) say(first);
+  else chat(o.kind === 'city_bakery' ? 'town_baker' : 'town_farmer');
+  changed(ctx);
+  writeSave(ctx.save);
+  return true;
+}
+
+/** A tap on someone with a wish, or on their house: they say it; what they asked to be brought is handed over at once. */
+function askWish(ctx: Ctx, r: Resident, w: Wish): void {
+  const took = bringTo(w, ctx.save.inv);
+  if (took) {
+    sfx.play('plop');
+    pushCarried(ctx);
+    dirty = true;
+  }
+  if (wishDone(w)) return fulfil(ctx, w);
+  sfx.play('click');
+  say(line(`wish_${w.kind}`, r));
 }
 
 function tapBuilding(ctx: Ctx, s: Standing): void {
@@ -645,13 +988,32 @@ function tapBuilding(ctx: Ctx, s: Standing): void {
     sfx.play('nope');
     return void say('city_need_road');
   }
+  if (!staffed(o)) {
+    sfx.play('nope');
+    return void say('town_need_worker');
+  }
   if (o.kind === 'city_restaurant') return openBasket(ctx, s);
+  if (o.kind === 'city_shop') return openShop(ctx);
   if (o.kind === 'city_house') {
     sfx.play('door');
+    const asker = t.residents.find((r) => r.home === o.uid && wishOf(t, r.id));
+    if (asker) return askWish(ctx, asker, wishOf(t, asker.id)!);
+    if (levelOf(t).water && !roads.water.has(o.uid)) return void say('town_need_water');
     const someone = t.residents.find((r) => r.home === o.uid);
     return void say(someone ? line('town_home', someone) : 'first_city_house');
   }
+  if (o.kind === 'city_bakery' || o.kind === 'city_farm') {
+    if (takeGiftNow(ctx, s) || (o.kind === 'city_bakery' && emptyJar(ctx, s))) return;
+    sfx.play('click');
+    return void say(o.kind === 'city_bakery' ? 'town_baker' : 'town_farmer');
+  }
+  if (o.kind === 'city_guard') {
+    if (emptyJar(ctx, s)) return;
+    sfx.play('click');
+    return void say('town_guard');
+  }
   sfx.play('splash');
+  if (o.kind === 'city_fountain') return void say(roads.water.has(o.uid) ? 'town_fountain' : 'town_fountain_dry');
   say(o.kind === 'city_well' || roads.water.has(o.uid) ? 'city_water' : 'city_no_water');
 }
 
@@ -662,13 +1024,15 @@ function taps(ctx: Ctx): void {
     const m = minds.get(r.id);
     if (!m || m.state === 'home' || !near(ctx, m.pos, TAP_REACH) || !tappedAt(ctx, tmp.copy(m.pos).setY(m.pos.y + 1), 0.8)) continue;
     m.waved = true;
+    const wish = wishOf(t, r.id);
+    if (wish) return askWish(ctx, r, wish);
     sfx.play('click');
     say(line(r.hunger >= CITY.mealSeconds && !r.meal ? 'town_hungry' : 'town_hello', r));
     return;
   }
   for (const s of sites) {
     if (!s.model || !near(ctx, s.centre, TAP_REACH)) continue;
-    if (s.card.id === 'city_restaurant' && object(ctx, s).jar > 0 && tappedAt(ctx, jarOf(s, tmp).setY(s.centre.y + 0.6), 0.6)) return void emptyJar(ctx, s);
+    if ((s.card.id === 'city_restaurant' || s.card.id === 'city_bakery') && object(ctx, s).jar > 0 && tappedAt(ctx, jarOf(s, tmp).setY(s.centre.y + 0.6), 0.6)) return void emptyJar(ctx, s);
     if (tappedInBox(ctx, new THREE.Box3().setFromObject(s.model.root))) return tapBuilding(ctx, s);
   }
 }
@@ -680,7 +1044,8 @@ function hands(ctx: Ctx): void {
   for (const s of sites) {
     if (!joined(s)) continue;
     const o = object(ctx, s);
-    if (o.kind === 'city_restaurant' && o.jar > 0 && near(ctx, jarOf(s, tmp), 1.5)) emptyJar(ctx, s);
+    if (o.jar > 0 && near(ctx, jarOf(s, tmp), 1.5)) emptyJar(ctx, s);
+    if (giftReady(o, ctx.save.day) && near(ctx, giftOf(s, tmp), 1.7)) takeGiftNow(ctx, s);
     const d = Math.hypot(ctx.player.pos.x - s.centre.x, ctx.player.pos.z - s.centre.z);
     if (canUpgrade(o) && ctx.save.coins >= upgradePrice(o) && d < Math.max(...s.card.size) / 2 + 2.2 && d < bestD) {
       best = { s, o };
@@ -747,14 +1112,79 @@ function openBasket(ctx: Ctx, s: Standing): void {
   }
 }
 
-/** The hall's book: more buildings for coins (chosen, then the tick), and products by one tap. */
+/** The shop's shelf: products for coins on top, and under them what the party carries that the shop buys; a tap is one. */
+function openShop(ctx: Ctx): void {
+  const view = (): TownView => {
+    const coins = ctx.save.coins;
+    const inv = ctx.save.inv;
+    const shelf: TownTile[] = PRODUCTS.map((id) => ({
+      key: `buy-${id}`,
+      img: ctx.portraits.items[id],
+      price: PRODUCT_PRICES[id],
+      count: inv[id] ?? 0,
+      off: coins < PRODUCT_PRICES[id],
+      tap: () => {
+        if (!buyProduct(ctx.save, id)) {
+          say('city_no_coins');
+          return false;
+        }
+        sfx.play('coin', { volume: 0.6 });
+        changed(ctx);
+        return true;
+      },
+    }));
+    const mine: TownTile[] = (Object.keys(SELL_PRICES) as ItemId[])
+      .filter((id) => (inv[id] ?? 0) > 0)
+      .map((id) => ({
+        key: `sell-${id}`,
+        img: ctx.portraits.items[id],
+        price: SELL_PRICES[id],
+        count: inv[id],
+        tap: () => {
+          if (!sell(ctx.save, id)) return false;
+          sfx.play('coin');
+          changed(ctx);
+          return true;
+        },
+      }));
+    return { head: 'b-city_shop' as SpriteName, coins, rows: [shelf, mine] };
+  };
+  ctx.hud.onPause?.(true);
+  plate!.open(view);
+  if (once(ctx, 'town_shop')) say('town_shop');
+  else if (!view().rows[1].length) chat('town_shop_empty');
+  else chat('town_keeper');
+}
+
+/**
+ * The hall's book. Buildings: the kinds the hall sells, each with its price (chosen, then the tick);
+ * a kind not opened yet is a dark silhouette with its deed's picture on a ring of studs, and a tap
+ * says the deed. Townsfolk: everyone who lives here, with what they wish for or where they work.
+ */
 function openBook(ctx: Ctx): void {
   chosen = null;
   const view = (): TownView => {
+    const t = town!;
     const coins = ctx.save.coins;
+    const city = ctx.save.city;
+    const counts = deedCounts(ctx);
     const most = (id: BuildingId): number => (id === 'garden' ? CITY_GARDENS : (CITY_MOST[id as CityKind] ?? 1));
     const price = (id: BuildingId): number => (id === 'garden' ? CITY_GARDEN_PRICE : CITY_PRICES[id as CityKind]);
-    const buildings: TownTile[] = SHOP.map((id) => {
+    const isOpen = (id: BuildingId): boolean => id === 'garden' || city.open.includes(id as CityThing);
+    const buildings: TownTile[] = SHOP.filter((id) => isOpen(id) || city.deeds[id as CityThing] !== undefined).map((id) => {
+      const deed = isOpen(id) ? undefined : deedOf(id);
+      if (deed) {
+        return {
+          key: id,
+          sprite: BUILDINGS[id].sprite as SpriteName,
+          locked: { img: deedPicture(ctx, deed.kind), studs: deedStuds(city, deed, counts) },
+          tap: () => {
+            sfx.play('click');
+            say(`deed_${id}` as LineId);
+            return true;
+          },
+        };
+      }
       const off = coins < price(id) || owned(ctx, id) >= most(id);
       return {
         key: id,
@@ -776,22 +1206,21 @@ function openBook(ctx: Ctx): void {
         },
       };
     });
-    const products: TownTile[] = PRODUCTS.map((id) => ({
-      key: id,
-      img: ctx.portraits.items[id],
-      price: PRODUCT_PRICES[id],
-      count: ctx.save.inv[id] ?? 0,
-      off: coins < PRODUCT_PRICES[id],
-      tap: () => {
-        if (!buyProduct(ctx.save, id)) {
-          say('city_no_coins');
-          return false;
-        }
-        sfx.play('coin', { volume: 0.6 });
-        changed(ctx);
-        return true;
-      },
-    }));
+    const people: TownTile[] = t.residents.map((r) => {
+      const wish = wishOf(t, r.id);
+      const work = r.job ? city.objects[r.job] : undefined;
+      const job = work ? JOBS[work.kind] : undefined;
+      return {
+        key: `r-${r.id}`,
+        img: job ? ctx.portraits.jobs[job] : ctx.portraits.town[r.look],
+        badge: wish ? wishPicture(ctx, wish) : undefined,
+        tap: () => {
+          sfx.play('click');
+          say(wish ? line(`wish_${wish.kind}`, r) : line('town_hello', r));
+          return true;
+        },
+      };
+    });
     const buy = (): boolean => {
       const id = chosen;
       if (!id || owned(ctx, id) >= most(id) || !spend(ctx.save, price(id))) return false;
@@ -805,10 +1234,10 @@ function openBook(ctx: Ctx): void {
       head: 'b-city_hall' as SpriteName,
       tabs: [
         { sprite: 'b-city_house' as SpriteName, on: bookTab === 0, tap: () => ((bookTab = 0), (chosen = null)) },
-        { img: ctx.portraits.items.carrot, on: bookTab === 1, tap: () => ((bookTab = 1), (chosen = null)) },
+        { img: ctx.portraits.town[1], on: bookTab === 1, tap: () => ((bookTab = 1), (chosen = null)) },
       ],
       coins,
-      rows: [bookTab === 0 ? buildings : products],
+      rows: [bookTab === 0 ? buildings : people],
       ok: bookTab === 0 ? (chosen ? buy : null) : undefined,
     };
   };
@@ -835,6 +1264,11 @@ function starter(ctx: Ctx): void {
 export function updateCity(ctx: Ctx, dt: number): void {
   if (!plate || !ctx.playing || !ctx.player || ctx.sleeping || ctx.napping || document.hidden) return;
   starter(ctx);
+  deedT += dt;
+  if (deedT >= 1) {
+    deedT = 0;
+    if (ctx.save.city.unlocked && !plate.isOpen) deeds(ctx);
+  }
   const p = ctx.player.pos;
   const here = ctx.save.city.unlocked ? townAt(ctx.save.city, p.x, p.z, 10) : null;
   if (here !== town) enter(ctx, here);
@@ -849,7 +1283,9 @@ export function updateCity(ctx: Ctx, dt: number): void {
   }
   if (awake) {
     residents(ctx, dt);
-    showCooks(ctx, dt);
+    showCrew(ctx, dt);
+    defence(ctx, dt);
+    guards(ctx, dt);
     hands(ctx);
   } else hideFolk(ctx);
   taps(ctx);
@@ -859,7 +1295,7 @@ export function updateCity(ctx: Ctx, dt: number): void {
 /** The hall is packed away: the town sleeps, its people indoors. */
 function hideFolk(ctx: Ctx): void {
   for (const m of folk) m.root.visible = false;
-  for (const m of cooks) m.root.visible = false;
+  hideCrew();
   ctx.hud.setUpgrade(null);
 }
 
@@ -875,9 +1311,25 @@ export function cityDebug(ctx: Ctx) {
     tiles: roadTiles().size,
     minds: [...minds].map(([id, m]) => ({ id, state: m.state, pos: m.pos.toArray() })),
     needs: needs.map((n) => n.img.split('/').pop()),
+    alarm,
+    wishes: town?.wishes ?? [],
+    deeds: DEEDS.map((d) => ({ kind: d.kind, studs: deedStuds(ctx.save.city, d, deedCounts(ctx)), open: ctx.save.city.open.includes(d.kind) })),
+    /** A wish of this kind right now (for checks): the next in turn is skipped. */
+    wish: () => (town ? nextWish(town, wishWorld(ctx), () => true) : null),
+    grantAll: () => {
+      for (const w of [...(town?.wishes ?? [])]) {
+        addTo(w, w.goal);
+        fulfil(ctx, w);
+      }
+    },
     buildings: sites.map((s) => ({ id: s.card.id, uid: s.rec.uid, pos: s.centre.toArray(), town: s.extra.town })),
     plate: plate?.isOpen ?? false,
     layTo: (x: number, z: number) => debugLayTo(ctx, x, z, (bx, bz) => kitTaken(ctx, bx, bz)),
+    /** For checks: no monster left in the world (nobody's win), so the town is not waiting indoors. */
+    calm: () => {
+      for (const m of [...ctx.monsters]) if (m.alive) damageMonster(ctx, m, 9999, tmp.set(0, 0, 1), null);
+    },
+    ground: (x: number, z: number) => ctx.world.groundHeight(Math.floor(x), Math.floor(z)),
     goto: (x: number, z: number) => ctx.player.body.pos.set(x, ctx.world.groundHeight(Math.floor(x), Math.floor(z)) + 0.1, z),
     jarAt: (uid: string) => {
       const s = siteOf(uid);

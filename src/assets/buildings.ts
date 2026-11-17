@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { createCityHall, createCityHouse, createCityRestaurant, createCityWell, createCityTower, createCityRoad } from './city';
+import { createCityBakery, createCityFarm, createCityFountain, createCityGuard, createCityShop } from './cityWork';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Skin } from '../contracts';
 import type { BuildingId } from '../content/buildings';
@@ -126,8 +127,11 @@ export interface BuildingTick {
    * `water` — that road carries water; `lit` — residents at home (a house lights that many windows);
    * `dishes` — portions on a restaurant's counter; `jar` — its coin jar, 0 empty … 1 full;
    * `cooking` — the cook is at the stove now.
+   * `staffed` — someone works here (a restaurant, shop, bakery, farm, guard tower): the place is open;
+   * `gift` — something waits for the party (the bakery's pie, the farm's basket, coins in the guard's box);
+   * `level` — the town's level, 1…3 (the hall grows with it); `joy` — lit studs of the hall's joy ring, 0…8.
    */
-  town?: { joined: boolean; water: boolean; lit: number; dishes: number; jar: number; cooking: boolean };
+  town?: { joined: boolean; water: boolean; lit: number; dishes: number; jar: number; cooking: boolean; staffed?: boolean; gift?: boolean; level?: number; joy?: number };
   /** Seconds since it last acted (a drum hit, a bass blow, a shot, a bubble, a washed monster, a firework, a tap). */
   pulse?: number;
   /** Which drum was hit last: 0 the big drum, 1 the snare, 2 the cymbal. */
@@ -250,6 +254,11 @@ export const BUILDING_MODELS: Record<BuildingId, (skin: Skin) => BuildingModel> 
   city_well: createCityWell,
   city_tower: createCityTower,
   city_road: createCityRoad,
+  city_shop: createCityShop,
+  city_bakery: createCityBakery,
+  city_farm: createCityFarm,
+  city_fountain: createCityFountain,
+  city_guard: createCityGuard,
 
 };
 

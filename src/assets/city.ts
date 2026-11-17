@@ -1,6 +1,7 @@
 /**
  * The town's buildings (DESIGN.md «Town around home», content/city.ts, systems/city.ts): the hall
- * of a young town with a cupola and a waving pennant, the townsfolk's house with flower boxes and a
+ * that grows with the town (a turret, a belfry with a bell, a clock tower) and shows its joy in a
+ * ring of studs over the door, the townsfolk's house with flower boxes and a
  * smoking chimney, the restaurant with its kitchen hatch, striped awning and a terrace of little
  * tables, the stone well with a winch and a bucket, the striped water tower on four legs and a piece
  * of cobbled road. Toy pieces in the skin's plastic, like the kiosk (food.ts) and the garden bed:
@@ -65,7 +66,7 @@ const ROOM_DARK = new THREE.Color('#6b4a33');
 
 type Town = NonNullable<BuildingTick['town']>;
 /** How a building looks with no word from the town (the kit sprite, the preview, the ghost). */
-const ALIVE: Town = { joined: true, water: true, lit: 2, dishes: 3, jar: 0.5, cooking: true };
+const ALIVE: Town = { joined: true, water: true, lit: 2, dishes: 3, jar: 0.5, cooking: true, staffed: true, gift: true };
 const townOf = (k: BuildingTick): Town => k.town ?? ALIVE;
 const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
 
@@ -293,17 +294,56 @@ function chimneySmoke(skin: Skin, root: THREE.Object3D, at: V3, n = 5): Smoke {
 
 // ─── the hall ───────────────────────────────────────────────────────────────
 
-/** Where the hall's flag pole stands (the cupola on the ridge). */
+/** Where the hall's turret, belfry or clock tower stands: on the ridge, over the middle of the hall. */
 const HALL_CZ = -0.55;
-const FLAG_Y = 4.12;
+/** The pennant's height on the turret (level 1), the belfry (2) and the clock tower (3). */
+const FLAG_YS = [4.12, 4.29, 5.58];
+/** Where the bell hangs from in the belfry (level 2) and in the tower (3), and its size there. */
+const BELL_Y2 = 3.08;
+const BELL_Y3 = 4.24;
+const BELL_S3 = 1.2;
+/** The clock on the tower's front: its middle, and how far it leans back to face the steep camera. */
+const CLOCK_Y = 3.2;
+const CLOCK_Z = HALL_CZ + 0.55;
+const CLOCK_TILT = 0.3;
+/** The joy shelf over the door: its middle and its tilt (front edge down, facing the steep camera). */
+const JOY_Y = 1.47;
+const JOY_Z = 0.465;
+const JOY_A = 0.55;
+const JOY_D = 0.34;
+const JOY_STUDS = 8;
+/** How long a newly lit stud takes to settle from its pop (seconds). */
+const JOY_POP = 0.3;
+const C_JOY_ON = new THREE.Color(WARM);
+const C_JOY_OFF = new THREE.Color(TEAL);
+
+/** A box on a plane through `c`, turned by `ax` about x (+ = front edge down); `at` is in the plane's own space. */
+function tiltedBox(p: PartBuilder, c: V3, ax: number, size: V3, at: V3, paint: Paint, rz = 0): void {
+  const s = Math.sin(ax);
+  const k = Math.cos(ax);
+  p.box(size, [c[0] + at[0], c[1] + at[1] * k - at[2] * s, c[2] + at[1] * s + at[2] * k], paint, [ax, 0, rz]);
+}
+
+/** A round disc facing the plane's +Z (four boxes, the toy way), on a tilted plane as `tiltedBox`. */
+function tiltedDisc(p: PartBuilder, c: V3, ax: number, size: number, depth: number, at: V3, paint: Paint): void {
+  const t = size * 0.4142;
+  tiltedBox(p, c, ax, [size, t, depth], at, paint);
+  tiltedBox(p, c, ax, [t, size, depth], at, paint);
+  tiltedBox(p, c, ax, [size, t, depth], at, paint, Math.PI / 4);
+  tiltedBox(p, c, ax, [size, t, depth], at, paint, -Math.PI / 4);
+}
 
 /**
- * The town hall of a young town, on a stone plinth over the back two rows: cream walls with mustard
- * corner pilasters and cornice, a blue tiled gable roof facing the front with a diamond window in
- * the gable, a cupola on the ridge with a bell in its arch, and a coral pennant with a little cream
- * house on it waving from the pole on top. A teal door in the middle with a flat mustard tile over
- * it (a number is printed there later: `numberTile`), lit windows either side and on the ends, a
- * stone step, a cobble path and two potted bushes on the doorstep row.
+ * The town hall, on a stone plinth over the back two rows: cream walls with mustard corner pilasters
+ * and cornice, a blue tiled gable roof facing the front with a diamond window in the gable, a teal
+ * door in the middle, lit windows either side and on the ends, a stone step, a cobble path and two
+ * potted bushes on the doorstep row. It grows with the town (`town.level`), all three built at once
+ * and switched by `visible`: a little shuttered turret on the ridge with a coral pennant (1); an open
+ * belfry with a mustard bell swinging gently (2); a clock tower out of the roof, a round cream clock
+ * leaning back a little with two dark hands slowly going round, the bell in the open belfry over it,
+ * a stepped blue spire with the pennant, and a second, teal pennant over the front gable (3).
+ * Over the door a dark wooden shelf leans out towards the camera with the town's joy (`town.joy`):
+ * eight round studs in a gentle arch, the lit ones glowing gold, the rest teal; a newly lit one pops.
  */
 export function createCityHall(skin: Skin): BuildingModel {
   const root = new THREE.Group();
@@ -328,30 +368,16 @@ export function createCityHall(skin: Skin): BuildingModel {
   p.box([0.34, 0.34, 0.04], [0, 2.06, FZ + 0.02], MUSTARD, [0, 0, Math.PI / 4]);
   g.box([0.22, 0.22, 0.04], [0, 2.06, FZ + 0.045], GLOW, [0, 0, Math.PI / 4]);
   p.box([0.03, 0.3, 0.03], [0, 2.06, FZ + 0.07], MUSTARD);
-  // the cupola on the ridge: an arch with a bell, pilasters, a stepped blue cap and the pole
   const CZ = HALL_CZ;
-  p.box([0.62, 0.7, 0.62], [0, 2.675, CZ], CREAM);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.box([0.08, 0.7, 0.08], [sx * 0.31, 2.675, CZ + sz * 0.31], MUSTARD);
-  p.box([0.26, 0.3, 0.03], [0, 2.77, CZ + 0.315], INK);
-  p.box([0.16, 0.06, 0.03], [0, 2.95, CZ + 0.315], INK);
-  p.box([0.13, 0.12, 0.04], [0, 2.75, CZ + 0.33], MUSTARD);
-  p.box([0.05, 0.04, 0.04], [0, 2.83, CZ + 0.33], MUSTARD_DARK);
-  p.box([0.3, 0.05, 0.05], [0, 2.63, CZ + 0.33], MUSTARD);
-  p.box([0.76, 0.08, 0.76], [0, 3.06, CZ], MUSTARD);
-  p.box([0.66, 0.12, 0.66], [0, 3.16, CZ], BLUE);
-  p.box([0.48, 0.12, 0.48], [0, 3.28, CZ], BLUE_LIGHT);
-  p.box([0.3, 0.12, 0.3], [0, 3.4, CZ], BLUE);
-  p.box([0.14, 0.1, 0.14], [0, 3.51, CZ], BLUE_DARK);
-  p.box([0.05, 0.76, 0.05], [0, 3.94, CZ], STEEL);
-  p.box([0.12, 0.12, 0.12], [0, 4.36, CZ], MUSTARD);
-  // the door and the number tile over it
+  // the door, and the joy shelf over it: a dark board leaning out on two mustard brackets, a mustard lip
   doorZ(p, 0, FZ, 0.6, 0.9, 0.19, TEAL, MINT, WOOD_DARK);
-  p.box([0.52, 0.36, 0.04], [0, 1.36, FZ + 0.02], MUSTARD_DARK);
-  p.box([0.46, 0.3, 0.04], [0, 1.36, FZ + 0.045], MUSTARD);
-  const tile = new THREE.Object3D();
-  tile.name = 'numberTile';
-  tile.position.set(0, 1.36, FZ + 0.066);
-  root.add(tile);
+  const JOY: V3 = [0, JOY_Y, JOY_Z];
+  tiltedBox(p, JOY, JOY_A, [1.62, 0.07, JOY_D], [0, 0, 0], WOOD_DARK);
+  tiltedBox(p, JOY, JOY_A, [1.66, 0.06, 0.06], [0, 0.01, JOY_D / 2], MUSTARD);
+  for (const sx of [-1, 1]) {
+    tiltedBox(p, JOY, JOY_A, [0.06, 0.08, JOY_D + 0.04], [sx * 0.8, 0.01, 0], MUSTARD);
+    p.box([0.08, 0.3, 0.12], [sx * 0.48, JOY_Y - 0.11, FZ + 0.06], MUSTARD_DARK);
+  }
   // windows: two in front, one on each end
   for (const sx of [-1, 1]) {
     windowZ(p, g, sx * 0.82, 0.98, FZ, 0.42, 0.52, TEAL);
@@ -365,9 +391,160 @@ export function createCityHall(skin: Skin): BuildingModel {
   p.done();
   for (const m of g.done()) m.material = pane.mat;
 
+  // level 1: a little turret on the ridge with a shuttered window, a stepped blue cap and the pole
+  const turret = new THREE.Group();
+  turret.name = 'turret';
+  root.add(turret);
+  const u = kit.part('turret', turret);
+  u.box([0.62, 0.7, 0.62], [0, 2.675, CZ], CREAM);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) u.box([0.08, 0.7, 0.08], [sx * 0.31, 2.675, CZ + sz * 0.31], MUSTARD);
+  u.box([0.28, 0.34, 0.03], [0, 2.77, CZ + 0.315], MUSTARD);
+  u.box([0.2, 0.26, 0.03], [0, 2.77, CZ + 0.33], TEAL);
+  u.box([0.025, 0.26, 0.03], [0, 2.77, CZ + 0.345], TEAL_DARK);
+  u.box([0.32, 0.05, 0.06], [0, 2.6, CZ + 0.33], MUSTARD);
+  u.box([0.76, 0.08, 0.76], [0, 3.06, CZ], MUSTARD);
+  u.box([0.66, 0.12, 0.66], [0, 3.16, CZ], BLUE);
+  u.box([0.48, 0.12, 0.48], [0, 3.28, CZ], BLUE_LIGHT);
+  u.box([0.3, 0.12, 0.3], [0, 3.4, CZ], BLUE);
+  u.box([0.14, 0.1, 0.14], [0, 3.51, CZ], BLUE_DARK);
+  u.box([0.05, 0.76, 0.05], [0, 3.94, CZ], STEEL);
+  u.box([0.12, 0.12, 0.12], [0, 4.36, CZ], MUSTARD);
+  u.done();
+
+  // level 2: an open belfry on the ridge (a cream base, four posts under arched lintels, the bell's beam)
+  const belfry = new THREE.Group();
+  belfry.name = 'belfry';
+  root.add(belfry);
+  const f = kit.part('belfry', belfry);
+  f.box([0.62, 0.34, 0.62], [0, 2.49, CZ], CREAM);
+  f.box([0.72, 0.05, 0.72], [0, 2.685, CZ], MUSTARD);
+  f.box([0.5, 0.02, 0.5], [0, 2.715, CZ], WOOD_DARK);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) f.box([0.11, 0.48, 0.11], [sx * 0.29, 2.95, CZ + sz * 0.29], CREAM);
+    // the lintels, with a little corner under each end so the openings read as arches
+    f.box([0.69, 0.09, 0.1], [0, 3.145, CZ + sx * 0.29], MUSTARD);
+    f.box([0.1, 0.09, 0.69], [sx * 0.29, 3.145, CZ], MUSTARD);
+    for (const s2 of [-1, 1]) {
+      f.box([0.07, 0.06, 0.1], [s2 * 0.2, 3.07, CZ + sx * 0.29], CREAM);
+      f.box([0.1, 0.06, 0.07], [sx * 0.29, 3.07, CZ + s2 * 0.2], CREAM);
+    }
+  }
+  f.box([0.52, 0.05, 0.05], [0, BELL_Y2 + 0.04, CZ], WOOD_DARK);
+  f.box([0.78, 0.08, 0.78], [0, 3.23, CZ], MUSTARD);
+  f.box([0.66, 0.12, 0.66], [0, 3.33, CZ], BLUE);
+  f.box([0.48, 0.12, 0.48], [0, 3.45, CZ], BLUE_LIGHT);
+  f.box([0.3, 0.12, 0.3], [0, 3.57, CZ], BLUE);
+  f.box([0.14, 0.1, 0.14], [0, 3.68, CZ], BLUE_DARK);
+  f.box([0.05, 0.76, 0.05], [0, 4.11, CZ], STEEL);
+  f.box([0.12, 0.12, 0.12], [0, 4.53, CZ], MUSTARD);
+  f.done();
+
+  // level 3: the clock tower out of the roof, the clock leaning back, the open belfry, the spire
+  const tower = new THREE.Group();
+  tower.name = 'tower';
+  root.add(tower);
+  const w = kit.part('tower', tower);
+  w.box([0.86, 1.5, 0.86], [0, 2.95, CZ], CREAM);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) w.box([0.13, 1.5, 0.13], [sx * 0.43, 2.95, CZ + sz * 0.43], MUSTARD);
+  w.box([0.94, 0.08, 0.94], [0, 2.7, CZ], MUSTARD);
+  w.box([1.0, 0.1, 1.0], [0, 3.75, CZ], MUSTARD);
+  // the clock: a blue rim, a cream face, four dark marks; a mustard ledge under it
+  const CL: V3 = [0, CLOCK_Y, CLOCK_Z];
+  tiltedDisc(w, CL, -CLOCK_TILT, 0.66, 0.06, [0, 0, -0.01], BLUE);
+  tiltedDisc(w, CL, -CLOCK_TILT, 0.55, 0.04, [0, 0, 0.02], PLATE);
+  for (const [mx, my] of [[0, 0.21], [0.21, 0], [0, -0.21], [-0.21, 0]]) tiltedBox(w, CL, -CLOCK_TILT, [0.05, 0.05, 0.02], [mx, my, 0.045], INK);
+  w.box([0.6, 0.06, 0.2], [0, CLOCK_Y - 0.33, CZ + 0.5], MUSTARD);
+  // the belfry: mustard posts going on from the pilasters, cream lintels, the bell's beam
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) w.box([0.14, 0.56, 0.14], [sx * 0.4, 4.08, CZ + sz * 0.4], MUSTARD);
+    w.box([0.94, 0.1, 0.12], [0, 4.31, CZ + sx * 0.4], CREAM);
+    w.box([0.12, 0.1, 0.94], [sx * 0.4, 4.31, CZ], CREAM);
+    for (const s2 of [-1, 1]) {
+      w.box([0.08, 0.07, 0.12], [s2 * 0.29, 4.225, CZ + sx * 0.4], CREAM);
+      w.box([0.12, 0.07, 0.08], [sx * 0.4, 4.225, CZ + s2 * 0.29], CREAM);
+    }
+  }
+  w.box([0.72, 0.05, 0.05], [0, BELL_Y3 + 0.05, CZ], WOOD_DARK);
+  // the stepped blue spire, the pole and its knob
+  w.box([1.0, 0.08, 1.0], [0, 4.4, CZ], MUSTARD);
+  w.box([0.86, 0.12, 0.86], [0, 4.5, CZ], BLUE);
+  w.box([0.66, 0.12, 0.66], [0, 4.62, CZ], BLUE_LIGHT);
+  w.box([0.46, 0.12, 0.46], [0, 4.74, CZ], BLUE);
+  w.box([0.28, 0.12, 0.28], [0, 4.86, CZ], BLUE_LIGHT);
+  w.box([0.14, 0.1, 0.14], [0, 4.97, CZ], BLUE_DARK);
+  w.box([0.05, 0.76, 0.05], [0, 5.4, CZ], STEEL);
+  w.box([0.12, 0.12, 0.12], [0, 5.82, CZ], MUSTARD);
+  // a dark floor in the belfry, so the bell shows against it from above
+  w.box([0.7, 0.02, 0.7], [0, 3.81, CZ], WOOD_DARK);
+  // the second pennant's pole out of the roof's front right corner
+  w.box([0.05, 0.62, 0.05], [1.1, 2.31, 0.22], STEEL);
+  w.box([0.09, 0.09, 0.09], [1.1, 2.64, 0.22], MUSTARD);
+  w.done();
+  // the clock's hands: the short one and the long one, on the clock's tilted plane
+  const clock = new THREE.Group();
+  clock.position.set(...CL);
+  clock.rotation.x = -CLOCK_TILT;
+  tower.add(clock);
+  const hourHand = new THREE.Group();
+  const minuteHand = new THREE.Group();
+  clock.add(hourHand, minuteHand);
+  kit.part('hourHand', hourHand).box([0.055, 0.17, 0.02], [0, 0.07, 0.05], INK).done();
+  kit
+    .part('minuteHand', minuteHand)
+    .box([0.04, 0.23, 0.02], [0, 0.1, 0.068], INK)
+    .box([0.075, 0.075, 0.02], [0, 0, 0.085], MUSTARD)
+    .done();
+  // the second pennant: teal with a cream spot, waving on its own
+  const flag2 = new THREE.Group();
+  flag2.position.set(1.125, 2.5, 0.22);
+  tower.add(flag2);
+  kit
+    .part('flag2', flag2)
+    .box([0.24, 0.2, 0.03], [0.12, 0, 0], TEAL)
+    .box([0.12, 0.11, 0.03], [0.29, 0, 0], TEAL)
+    .box([0.24, 0.03, 0.035], [0.12, -0.09, 0], TEAL_DARK)
+    .box([0.08, 0.08, 0.04], [0.13, 0.005, 0], CREAM)
+    .done();
+
+  // the bell (levels 2, 3): hung by its top, swinging a little from side to side
+  const bell = new THREE.Group();
+  bell.name = 'bell';
+  root.add(bell);
+  const b = kit.part('bell', bell);
+  b.box([0.04, 0.06, 0.04], [0, -0.01, 0], MUSTARD_DARK);
+  octagon(b, 0.1, 0.05, -0.07, MUSTARD_DARK);
+  octagon(b, 0.18, 0.08, -0.15, WARM);
+  octagon(b, 0.22, 0.1, -0.25, WARM);
+  octagon(b, 0.29, 0.05, -0.3, MUSTARD_DARK);
+  b.box([0.03, 0.12, 0.02], [-0.05, -0.19, 0.115], '#fff1b8');
+  b.box([0.07, 0.07, 0.07], [0, -0.33, 0], WOOD_DARK);
+  b.done();
+
+  // the joy ring: eight studs in a gentle arch on the shelf, each its own glow so it can light and pop
+  const joyStuds: THREE.Group[] = [];
+  const joyMats: THREE.MeshStandardMaterial[] = [];
+  const joyPop: number[] = [];
+  for (let i = 0; i < JOY_STUDS; i++) {
+    const x = (i - (JOY_STUDS - 1) / 2) * 0.175;
+    const up = -0.055 + 0.11 * (1 - (x / 0.7) ** 2);
+    const s = new THREE.Group();
+    const sn = Math.sin(JOY_A);
+    const cs = Math.cos(JOY_A);
+    s.position.set(x, JOY_Y + 0.035 * cs + up * sn, JOY_Z + 0.035 * sn - up * cs);
+    s.rotation.x = JOY_A;
+    root.add(s);
+    const sb = kit.part(`joy${i}`, s);
+    octagon(sb, 0.15, 0.07, 0, GLOW);
+    const mat = ownGlow(skin, WARM);
+    for (const m of sb.done()) m.material = mat;
+    joyStuds.push(s);
+    joyMats.push(mat);
+    joyPop.push(JOY_POP);
+  }
+
   // the pennant: two pieces that wave, the outer one following the inner
   const flag = new THREE.Group();
-  flag.position.set(0.025, FLAG_Y, CZ);
+  flag.position.set(0.025, FLAG_YS[0], CZ);
   root.add(flag);
   kit
     .part('flagA', flag)
@@ -389,6 +566,8 @@ export function createCityHall(skin: Skin): BuildingModel {
 
   markShadows(root);
   let t = 0;
+  let shownLevel = 0;
+  let shownJoy = -1;
   return {
     root,
     update(dt, k) {
@@ -397,6 +576,43 @@ export function createCityHall(skin: Skin): BuildingModel {
       if (awake) t += dt;
       flag.rotation.y = 0.22 * Math.sin(t * 2.6);
       tip.rotation.y = 0.5 * Math.sin(t * 2.6 - 1.2);
+
+      // no word from the town (the kit sprite, the preview): the young hall, no joy yet
+      const level = k.town ? clamp(Math.round(k.town.level ?? 1), 1, 3) : 1;
+      if (level !== shownLevel) {
+        shownLevel = level;
+        turret.visible = level === 1;
+        belfry.visible = level === 2;
+        tower.visible = level === 3;
+        bell.visible = level >= 2;
+        bell.position.set(0, level === 3 ? BELL_Y3 : BELL_Y2, CZ);
+        bell.scale.setScalar(level === 3 ? BELL_S3 : 1);
+        flag.position.y = FLAG_YS[level - 1];
+      }
+      if (level >= 2) bell.rotation.z = 0.2 * Math.sin(t * 2.1);
+      if (level === 3) {
+        // the clock starts at ten past ten; the long hand goes round in two minutes
+        minuteHand.rotation.z = -Math.PI * 2 * (10 / 60 + t / 120);
+        hourHand.rotation.z = -Math.PI * 2 * (10 / 12 + 10 / 720 + t / 1440);
+        flag2.rotation.y = 0.25 * Math.sin(t * 2.9 + 0.8);
+      }
+
+      const joy = k.town ? clamp(Math.round(k.town.joy ?? 0), 0, JOY_STUDS) : 0;
+      if (joy !== shownJoy) {
+        for (let i = 0; i < JOY_STUDS; i++) {
+          const on = i < joy;
+          setGlow(joyMats[i], on ? C_JOY_ON : C_JOY_OFF, on ? 0.9 : 0);
+          // only a stud that lights while the hall is standing pops, not the ones it starts with
+          if (on && shownJoy >= 0 && i >= shownJoy) joyPop[i] = 0;
+        }
+        shownJoy = joy;
+      }
+      for (let i = 0; i < JOY_STUDS; i++) {
+        if (joyPop[i] >= JOY_POP) continue;
+        joyPop[i] = Math.min(JOY_POP, joyPop[i] + dt);
+        const e = 1 - joyPop[i] / JOY_POP;
+        joyStuds[i].scale.setScalar(1 + 0.5 * e * e);
+      }
     },
   };
 }
@@ -535,7 +751,59 @@ export const RESTAURANT = {
   counter: [0, 1, 2, 3, 4, 5].map((i) => [-1.62 + i * 0.38, COUNTER_Y, COUNTER_Z]) as [number, number, number][],
   /** The coin jar's stand by the door (its foot on the deck; the model builds the jar on it). */
   jar: [1.74, DECK_Y, -0.24] as [number, number, number],
+  /**
+   * Where the cook's feet stand, facing +Z: at the counter's end by the pot, in front of the kitchen
+   * door, between the counter and the jar (the counter is flush with the kitchen wall: no room behind it).
+   */
+  cook: [1.3, DECK_Y, 0.12] as [number, number, number],
 };
+
+/** A coin jar (the restaurant's, the bakery's). */
+export interface CoinJar {
+  /** `fill` 0 empty … 1 full; the coins rise towards it. */
+  update(dt: number, fill: number): void;
+}
+
+/**
+ * A glass coin jar on a wooden stand whose foot is at `at`: the stand and the jar go into the static
+ * part `p` (clear back and sides, the front left open so the coins show, glints at its corners, a
+ * mustard lid with a slot); the coins are a pile of gold layers of their own, scaled up as it fills.
+ */
+export function coinJar(kit: Kit, p: PartBuilder, root: THREE.Object3D, at: V3): CoinJar {
+  const [jx, jy, jz] = at;
+  p.box([0.3, 0.04, 0.3], [jx, jy + 0.02, jz], WOOD_DARK);
+  p.box([0.1, 0.5, 0.1], [jx, jy + 0.29, jz], WOOD_DARK);
+  p.box([0.34, 0.05, 0.34], [jx, jy + 0.565, jz], CREAM);
+  const JB = jy + 0.59;
+  p.box([0.26, 0.02, 0.26], [jx, JB + 0.01, jz], JAR);
+  p.box([0.28, 0.3, 0.02], [jx, JB + 0.15, jz - 0.13], { c: JAR, clear: true });
+  for (const s of [-1, 1]) {
+    p.box([0.02, 0.3, 0.24], [jx + s * 0.13, JB + 0.15, jz], { c: JAR, clear: true });
+    p.box([0.03, 0.3, 0.03], [jx + s * 0.125, JB + 0.15, jz + 0.125], '#f4fcff');
+  }
+  p.box([0.28, 0.04, 0.03], [jx, JB + 0.285, jz + 0.125], JAR);
+  p.box([0.24, 0.05, 0.24], [jx, JB + 0.325, jz], MUSTARD);
+  p.box([0.11, 0.012, 0.03], [jx, JB + 0.352, jz], INK);
+
+  const coins = new THREE.Group();
+  coins.position.set(jx, JB + 0.02, jz);
+  root.add(coins);
+  const c = kit.part('coins', coins);
+  for (let i = 0; i < 7; i++) {
+    const o = ((i * 37) % 5) * 0.006 - 0.012;
+    c.box([0.21, 0.038, 0.21], [o, 0.019 + i * 0.038, -o], i % 2 ? MUSTARD : WARM);
+  }
+  c.done();
+  let shown = -1;
+  return {
+    update(dt, fill) {
+      const want = clamp(fill, 0, 1);
+      shown = shown < 0 ? want : shown + (want - shown) * Math.min(1, dt * 3);
+      coins.visible = shown > 0.01;
+      coins.scale.y = Math.max(0.01, shown);
+    },
+  };
+}
 
 /**
  * A little restaurant. In the back row a mustard kitchen with a wide window of the warm lit kitchen
@@ -635,22 +903,7 @@ export function createCityRestaurant(skin: Skin): BuildingModel {
     for (let i = 0; i <= n; i++) p.box([0.08, 0.38, 0.08], [x0 + ((x1 - x0) * i) / n, DECK_Y + 0.19, 1.38], CREAM);
     for (const y of [0.16, 0.32]) p.box([x1 - x0 + 0.06, 0.06, 0.05], [(x0 + x1) / 2, DECK_Y + y, 1.38], TEAL);
   }
-  // the jar's stand and the jar: clear walls, a mustard lid with a slot
-  const [jx, jy, jz] = RESTAURANT.jar;
-  p.box([0.3, 0.04, 0.3], [jx, jy + 0.02, jz], WOOD_DARK);
-  p.box([0.1, 0.5, 0.1], [jx, jy + 0.29, jz], WOOD_DARK);
-  p.box([0.34, 0.05, 0.34], [jx, jy + 0.565, jz], CREAM);
-  const JB = jy + 0.59;
-  // clear back and sides; the front left open so the coins show, with glints at its corners and a neck band
-  p.box([0.26, 0.02, 0.26], [jx, JB + 0.01, jz], JAR);
-  p.box([0.28, 0.3, 0.02], [jx, JB + 0.15, jz - 0.13], { c: JAR, clear: true });
-  for (const s of [-1, 1]) {
-    p.box([0.02, 0.3, 0.24], [jx + s * 0.13, JB + 0.15, jz], { c: JAR, clear: true });
-    p.box([0.03, 0.3, 0.03], [jx + s * 0.125, JB + 0.15, jz + 0.125], '#f4fcff');
-  }
-  p.box([0.28, 0.04, 0.03], [jx, JB + 0.285, jz + 0.125], JAR);
-  p.box([0.24, 0.05, 0.24], [jx, JB + 0.325, jz], MUSTARD);
-  p.box([0.11, 0.012, 0.03], [jx, JB + 0.352, jz], INK);
+  const jar = coinJar(kit, p, root, RESTAURANT.jar);
   p.done();
 
   // the lit kitchen: the window's glow behind the shelf
@@ -663,17 +916,6 @@ export function createCityRestaurant(skin: Skin): BuildingModel {
   lid.position.set(POT_X, LID_Y, COUNTER_Z);
   root.add(lid);
   kit.part('lid', lid).box([0.32, 0.04, 0.32], [0, 0.02, 0], STEEL).box([0.08, 0.06, 0.08], [0, 0.07, 0], CHARCOAL).done();
-
-  // the coins in the jar: a pile of gold layers, scaled up from the bottom as it fills
-  const coins = new THREE.Group();
-  coins.position.set(jx, JB + 0.02, jz);
-  root.add(coins);
-  const c = kit.part('coins', coins);
-  for (let i = 0; i < 7; i++) {
-    const o = ((i * 37) % 5) * 0.006 - 0.012;
-    c.box([0.21, 0.038, 0.21], [o, 0.019 + i * 0.038, -o], i % 2 ? MUSTARD : WARM);
-  }
-  c.done();
 
   // a few dishes on the counter, shown only with no word from the town (the system brings the real ones)
   const demo = new THREE.Group();
@@ -698,7 +940,6 @@ export function createCityRestaurant(skin: Skin): BuildingModel {
 
   const smoke = chimneySmoke(skin, root, [1.35, 2.95, -1.1]);
   markShadows(root);
-  let jar = -1;
   let lt = 0;
   return {
     root,
@@ -707,10 +948,7 @@ export function createCityRestaurant(skin: Skin): BuildingModel {
       const awake = town.joined;
       inside.set(awake, k.night);
       demo.visible = !k.town;
-      const want = clamp(town.jar, 0, 1);
-      jar = jar < 0 ? want : jar + (want - jar) * Math.min(1, dt * 3);
-      coins.visible = jar > 0.01;
-      coins.scale.y = Math.max(0.01, jar);
+      jar.update(dt, town.jar);
       const cooking = awake && town.cooking;
       if (cooking) {
         lt += dt;
@@ -983,3 +1221,13 @@ export function createCityRoad(skin: Skin): BuildingModel {
   markShadows(root);
   return { root, update: () => {} };
 }
+
+// ─── shared with the town's work places (cityWork.ts) ───────────────────────
+
+export type { Town, Glass, Smoke };
+export {
+  BLUE, BLUE_DARK, BLUE_LIGHT, GREEN, GREEN_LIGHT, GREEN_DARK, PINK, MUSTARD_DARK, TEAL_DARK, CORAL_LIGHT, WALL,
+  STONE, STONE_DARK, STONE_LIGHT, PLATE, WATER, WATER_LIGHT, GLOW, ROOM_DARK,
+  townOf, clamp, glass, glassPart, windowZ, windowX, doorZ, discZ, roofAlongZ, roofAlongX, gableZ, gableX,
+  flowerBox, pottedBush, cobbles, chimneySmoke,
+};

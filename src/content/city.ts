@@ -2,13 +2,16 @@
  * The town (DESIGN.md «Town»). Pure rules: every hand-over, portion, meal and coin changes one saved
  * snapshot, so nothing can be paid twice or lost on a reload. A town begins with its hall; what stands
  * by a road that leads to the hall works (content/townRoads.ts). Townsfolk come by themselves into a
- * free place of a house on the road, eat at the restaurant and leave coins in its jar.
+ * free place of a house on the road, eat at the restaurant and leave coins in its jar; some of them
+ * work (a cook, a shopkeeper, a baker, a farmer, a guard). Their wishes (content/townWishes.ts) light
+ * the hall's joy ring, a full ring raises the town's level, and deeds (content/townDeeds.ts) open
+ * new kinds of buildings.
  */
 import { ITEMS, type ItemId } from './items';
 import { OWN_DISHES, PRODUCTS, RECIPES, RECIPE_ORDER, canCook, surpriseOf, type RecipeCard } from './recipes';
 import { tileCentre, tileKey, validTile } from './townRoads';
 
-export const CITY_KINDS = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_tower', 'city_road'] as const;
+export const CITY_KINDS = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_tower', 'city_road', 'city_shop', 'city_bakery', 'city_farm', 'city_fountain', 'city_guard'] as const;
 export type CityKind = (typeof CITY_KINDS)[number];
 export const isCity = (id: string): id is CityKind => (CITY_KINDS as readonly string[]).includes(id);
 /** The road is ground cover, not a building: it has no instance of its own. */
@@ -24,7 +27,7 @@ export const CITY = {
   roads: 300,
   /** Houses and townsfolk a town may have, and how many walk about at once (the rest are at home). */
   houses: 4,
-  residents: 12,
+  residents: 14,
   walkers: 8,
   /** Different looks of a townsperson (assets/parts/townsfolk.ts). */
   looks: 12,
@@ -44,7 +47,24 @@ export const CITY = {
   jarShow: 20,
   /** The most buildings of the town a save holds. */
   things: 64,
+  /** Studs of the hall's joy ring; a full ring raises the town's level. */
+  joy: 8,
+  /** Coins for a full ring at the highest level. */
+  joyCoins: 20,
+  /** A bun at the bakery: seconds at its window, coins into its jar. */
+  snackSeconds: 3,
+  snackPrice: 1,
+  /** Coins a guard's win puts into the tower's box. */
+  guardCoins: 2,
 } as const;
+
+/** A town's levels (DESIGN.md «Town»): how many people it holds; from level 2 a house takes newcomers only with water. */
+export const LEVELS: readonly { residents: number; water: boolean }[] = [
+  { residents: 4, water: false },
+  { residents: 8, water: true },
+  { residents: 14, water: true },
+];
+export const levelOf = (t: Pick<Town, 'level'>) => LEVELS[Math.min(LEVELS.length, Math.max(1, t.level)) - 1];
 
 /** Every line of the town (the registry checks them; a line without its card is not said). */
 export const CITY_LINES = [
@@ -53,17 +73,42 @@ export const CITY_LINES = [
   'city_basket', 'city_basket_empty', 'city_cooked', 'city_jar', 'city_upgrade', 'city_water', 'city_no_water', 'city_changed',
   'town_hello_m', 'town_hello_f', 'town_arrive_m', 'town_arrive_f', 'town_hungry_m', 'town_hungry_f', 'town_yum_m', 'town_yum_f',
   'town_home_m', 'town_home_f', 'town_cook_thanks', 'town_cook_need', 'new_city2',
+  // step 2: wishes, the joy ring, levels, deeds, work
+  'first_city_shop', 'first_city_bakery', 'first_city_farm', 'first_city_fountain', 'first_city_guard',
+  'wish_bring_m', 'wish_bring_f', 'wish_place_m', 'wish_place_f', 'wish_defeat_m', 'wish_defeat_f', 'wish_defend_m', 'wish_defend_f',
+  'wish_music_m', 'wish_music_f', 'wish_thanks_m', 'wish_thanks_f', 'wish_first', 'wish_wave', 'wish_wave_done',
+  'town_joy', 'town_level_2', 'town_level_3', 'town_ring',
+  'deed_city_tower', 'deed_city_bakery', 'deed_city_farm', 'deed_city_fountain', 'deed_city_guard', 'deed_done',
+  'town_need_worker', 'town_need_water', 'town_alarm', 'town_shop', 'town_shop_empty', 'town_keeper', 'town_baker', 'town_farmer', 'town_guard',
+  'town_bakery_gift', 'town_farm_gift', 'town_guard_box', 'town_fountain', 'town_fountain_dry', 'new_city3',
 ] as const;
 
 /** Coins for one more of a building at the hall (the road is free and never runs out). */
-export const CITY_PRICES: Record<CityKind, number> = { city_hall: 0, city_house: 48, city_restaurant: 40, city_well: 24, city_tower: 24, city_road: 0 };
+export const CITY_PRICES: Record<CityKind, number> = {
+  city_hall: 0, city_house: 48, city_restaurant: 40, city_well: 24, city_tower: 24, city_road: 0,
+  city_shop: 30, city_bakery: 45, city_farm: 45, city_fountain: 36, city_guard: 50,
+};
 /** How many of each the child may own. */
-export const CITY_MOST: Partial<Record<CityKind, number>> = { city_house: CITY.houses, city_restaurant: 2, city_well: 2, city_tower: 2 };
+export const CITY_MOST: Partial<Record<CityKind, number>> = { city_house: CITY.houses, city_restaurant: 2, city_well: 2, city_tower: 2, city_shop: 1, city_bakery: 1, city_farm: 1, city_fountain: 1, city_guard: 2 };
+/** Kinds the hall sells from the first day; the others are opened by deeds (content/townDeeds.ts). */
+export const CITY_OPEN: readonly CityThing[] = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_shop'];
+/** Who works where: a place of work is open only while one of the townsfolk works in it. */
+export type Job = 'cook' | 'keeper' | 'baker' | 'farmer' | 'guard';
+export const JOBS: Partial<Record<CityThing, Job>> = { city_restaurant: 'cook', city_shop: 'keeper', city_bakery: 'baker', city_farm: 'farmer', city_guard: 'guard' };
+/** What the shop pays for things found in the world. */
+export const SELL_PRICES: Partial<Record<ItemId, number>> = {
+  flower_yellow: 1, flower_blue: 1, mushroom_red: 1, feather: 2,
+  crystal_red: 4, crystal_blue: 4, crystal_green: 4, crystal_yellow: 6, crystal_purple: 6,
+};
+/** What the farm's basket holds each morning: an egg and two vegetables. */
+export const FARM_BASKET: readonly ItemId[] = ['egg', 'carrot', 'potato'];
+/** What the bakery bakes for the party each morning. */
+export const BAKERY_GIFT: ItemId = 'babusia_pie';
 export const CITY_GARDEN_PRICE = 16;
 export const CITY_GARDENS = 12;
 export const PRODUCT_PRICES: Record<string, number> = { apple: 3, cherry: 4, potato: 3, carrot: 3, mushroom_brown: 4, honey: 5, egg: 4 };
 /** What the first town comes with (once, with a few products to cook). */
-export const CITY_START: Partial<Record<CityKind, number>> = { city_hall: 1, city_house: 1, city_restaurant: 1, city_well: 1 };
+export const CITY_START: Partial<Record<CityKind, number>> = { city_hall: 1, city_house: 1, city_restaurant: 1, city_well: 1, city_shop: 1 };
 export const CITY_START_FOOD: readonly ItemId[] = ['carrot', 'potato', 'apple'];
 /** Coins for one more level of a house (a place more), a restaurant (a seat more, a bigger pantry) or a tower (water further). */
 export const UPGRADES: readonly number[] = [30, 60];
@@ -81,8 +126,10 @@ export interface CityObject {
   /** A restaurant's pantry: products and ready portions. */
   stock: Stock;
   job: CityJob | null;
-  /** Coins waiting in a restaurant's jar. */
+  /** Coins waiting in a restaurant's or a bakery's jar, or in a guard tower's box. */
   jar: number;
+  /** The day its morning gift was last taken (a bakery, a farm) or it last cheered the town (a fountain). */
+  day: number;
 }
 export interface Meal {
   at: string;
@@ -97,6 +144,20 @@ export interface Resident {
   /** Seconds since the last meal. */
   hunger: number;
   meal: Meal | null;
+  /** The place they work in (its instance), or null. */
+  job: string | null;
+}
+export type WishKind = 'bring' | 'place' | 'defeat' | 'defend' | 'music';
+/** What one of the townsfolk asks for, shown as a picture over their head (content/townWishes.ts). */
+export interface Wish {
+  id: number;
+  /** The townsperson who asks. */
+  who: number;
+  kind: WishKind;
+  /** bring: the thing; place: the building; defeat: the monster; otherwise ''. */
+  what: string;
+  goal: number;
+  have: number;
 }
 export interface Town {
   id: number;
@@ -110,6 +171,10 @@ export interface Town {
   roads: number[];
   residents: Resident[];
   nextResident: number;
+  wishes: Wish[];
+  /** Wishes made so far (what the next one is comes from it), and seconds of town life until the next. */
+  wished: number;
+  wishIn: number;
 }
 export interface CitySave {
   unlocked: boolean;
@@ -120,10 +185,18 @@ export interface CitySave {
   earned: number;
   spent: number;
   towns: Town[];
+  /** Kinds of buildings the hall sells. */
+  open: CityThing[];
+  /** Deeds under way: the counter's value when the deed appeared. */
+  deeds: Partial<Record<CityThing, number>>;
+  /** Counted for deeds from the day the town began. */
+  counts: { watered: number; harvests: number; cooked: number };
 }
 
-export const freshCity = (): CitySave => ({ unlocked: false, next: 1, objects: {}, packed: [], earned: 0, spent: 0, towns: [] });
-export const freshTown = (id: number): Town => ({ id, hall: null, x: 0, z: 0, level: 1, joy: 0, roads: [], residents: [], nextResident: 1 });
+export const freshCity = (): CitySave => ({ unlocked: false, next: 1, objects: {}, packed: [], earned: 0, spent: 0, towns: [], open: [...CITY_OPEN], deeds: {}, counts: { watered: 0, harvests: 0, cooked: 0 } });
+export const freshTown = (id: number): Town => ({ id, hall: null, x: 0, z: 0, level: 1, joy: 0, roads: [], residents: [], nextResident: 1, wishes: [], wished: 0, wishIn: 30 });
+const WISH_KINDS: readonly WishKind[] = ['bring', 'place', 'defeat', 'defend', 'music'];
+const holdsCoins = (kind: CityThing): boolean => kind === 'city_restaurant' || kind === 'city_bakery' || kind === 'city_guard';
 
 const amount = (v: unknown, max = 1000000): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0);
 const real = (v: unknown, max: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0);
@@ -145,28 +218,48 @@ export function normalCity(raw: unknown): CitySave {
   for (const [uid, o] of Object.entries(r.objects ?? {}).slice(0, CITY.things * 2)) {
     if (!o || !isThing(o.kind) || !/^city-\d+$/.test(uid)) continue;
     const job = o.job && isDish(o.job.dish) ? { dish: o.job.dish, used: (Array.isArray(o.job.used) ? o.job.used : []).filter(isItem).slice(0, 3), left: real(o.job.left, CITY.jobSeconds) } : null;
-    s.objects[uid] = { uid, kind: o.kind, level: amount(o.level, UPGRADES.length), stock: o.kind === 'city_restaurant' ? normalStock(o.stock) : {}, job: o.kind === 'city_restaurant' ? job : null, jar: o.kind === 'city_restaurant' ? amount(o.jar, CITY.jar) : 0 };
+    s.objects[uid] = { uid, kind: o.kind, level: amount(o.level, UPGRADES.length), stock: o.kind === 'city_restaurant' ? normalStock(o.stock) : {}, job: o.kind === 'city_restaurant' ? job : null, jar: holdsCoins(o.kind) ? amount(o.jar, CITY.jar) : 0, day: amount(o.day) };
     s.next = Math.max(s.next, Number(uid.slice(5)) + 1);
   }
   s.packed = [...new Set((Array.isArray(r.packed) ? r.packed : []).filter((id) => !!s.objects[id]))];
   s.earned = amount(r.earned);
   s.spent = amount(r.spent);
+  s.open = [...new Set([...CITY_OPEN, ...(Array.isArray(r.open) ? r.open : []).filter(isThing)])];
+  for (const [kind, start] of Object.entries(r.deeds ?? {})) if (isThing(kind) && !s.open.includes(kind)) s.deeds[kind] = amount(start);
+  s.counts = { watered: amount(r.counts?.watered), harvests: amount(r.counts?.harvests), cooked: amount(r.counts?.cooked) };
   for (const t of (Array.isArray(r.towns) ? r.towns : []).slice(0, 3)) {
     if (!t || typeof t !== 'object') continue;
     const town = freshTown(s.towns.length + 1);
     town.hall = typeof t.hall === 'string' && s.objects[t.hall]?.kind === 'city_hall' ? t.hall : null;
     town.x = Number.isFinite(t.x) ? t.x : 0;
     town.z = Number.isFinite(t.z) ? t.z : 0;
-    town.level = Math.max(1, amount(t.level, 4));
-    town.joy = amount(t.joy, 8);
+    town.level = Math.max(1, amount(t.level, LEVELS.length));
+    town.joy = amount(t.joy, CITY.joy - 1);
     town.roads = [...new Set((Array.isArray(t.roads) ? t.roads : []).filter(validTile))].slice(0, CITY.roads);
+    const renumbered = new Map<number, number>();
     for (const x of (Array.isArray(t.residents) ? t.residents : []).slice(0, CITY.residents)) {
       if (!x || s.objects[x.home]?.kind !== 'city_house') continue;
       const m = x.meal;
-      const meal = m && s.objects[m.at]?.kind === 'city_restaurant' && isDish(m.dish) ? { at: m.at, dish: m.dish, left: real(m.left, CITY.eatSeconds), seat: amount(m.seat, 3) } : null;
-      town.residents.push({ id: town.residents.length + 1, home: x.home, look: amount(x.look, CITY.looks - 1), hunger: real(x.hunger, CITY.mealSeconds), meal });
+      const eatsAt = m ? s.objects[m.at]?.kind : undefined;
+      const meal = m && (eatsAt === 'city_restaurant' || eatsAt === 'city_bakery') && isDish(m.dish) ? { at: m.at, dish: m.dish, left: real(m.left, CITY.eatSeconds), seat: amount(m.seat, 3) } : null;
+      const work = typeof x.job === 'string' ? s.objects[x.job] : undefined;
+      // one worker a place
+      const job = work && JOBS[work.kind] && !town.residents.some((y) => y.job === work.uid) ? work.uid : null;
+      // a wish finds its asker again by the number they had in the save
+      renumbered.set(x.id, town.residents.length + 1);
+      town.residents.push({ id: town.residents.length + 1, home: x.home, look: amount(x.look, CITY.looks - 1), hunger: real(x.hunger, CITY.mealSeconds), meal, job });
     }
     town.nextResident = Math.max(town.residents.length + 1, amount(t.nextResident));
+    for (const w of Array.isArray(t.wishes) ? t.wishes : []) {
+      if (town.wishes.length >= 3) break;
+      if (!w || !WISH_KINDS.includes(w.kind) || typeof w.what !== 'string') continue;
+      const who = renumbered.get(w.who);
+      if (who === undefined || town.wishes.some((v) => v.who === who)) continue;
+      const goal = Math.max(1, amount(w.goal, 99));
+      town.wishes.push({ id: town.wishes.length + 1, who, kind: w.kind, what: w.what, goal, have: Math.min(goal, real(w.have, 99)) });
+    }
+    town.wished = amount(t.wished);
+    town.wishIn = real(t.wishIn, 600);
     s.towns.push(town);
   }
   return s;
@@ -180,7 +273,7 @@ export interface Wallet {
 
 export function newCityObject(s: CitySave, kind: CityThing): CityObject {
   const uid = `city-${s.next++}`;
-  const o: CityObject = { uid, kind, level: 0, stock: {}, job: null, jar: 0 };
+  const o: CityObject = { uid, kind, level: 0, stock: {}, job: null, jar: 0, day: 0 };
   s.objects[uid] = o;
   return o;
 }
@@ -302,25 +395,29 @@ export const mealPrice = (id: ItemId): number => {
 
 /** How many live in a house: two, one more per level, one more with water. */
 export const places = (o: CityObject, water: boolean): number => 2 + o.level + (water ? 1 : 0);
-export const seats = (o: CityObject): number => Math.min(4, 2 + o.level);
+export const seats = (o: CityObject): number => (o.kind === 'city_bakery' ? 2 : Math.min(4, 2 + o.level));
 
-/** A hungry townsperson takes a free seat and a portion; the portion is theirs from now on. */
+/**
+ * A hungry townsperson takes a free seat and a portion; the portion is theirs from now on.
+ * At a bakery it is a bun at the window: nothing is taken from a pantry, and it costs a coin.
+ */
 export function reserveMeal(t: Town, r: Resident, at: CityObject): boolean {
-  if (at.kind !== 'city_restaurant' || r.meal || r.hunger < CITY.mealSeconds || at.jar >= CITY.jar) return false;
+  const bakery = at.kind === 'city_bakery';
+  if ((at.kind !== 'city_restaurant' && !bakery) || r.meal || r.hunger < CITY.mealSeconds || at.jar >= CITY.jar) return false;
   const taken = new Set(t.residents.flatMap((x) => (x.meal?.at === at.uid ? [x.meal.seat] : [])));
   if (taken.size >= seats(at)) return false;
-  const dish = dishesOf(at)[0];
+  const dish = bakery ? BAKERY_GIFT : dishesOf(at)[0];
   const seat = [0, 1, 2, 3].find((i) => !taken.has(i));
   if (!dish || seat === undefined) return false;
-  at.stock[dish] = (at.stock[dish] ?? 0) - 1;
-  r.meal = { at: at.uid, dish, left: CITY.eatSeconds, seat };
+  if (!bakery) at.stock[dish] = (at.stock[dish] ?? 0) - 1;
+  r.meal = { at: at.uid, dish, left: bakery ? CITY.snackSeconds : CITY.eatSeconds, seat };
   return true;
 }
 
-/** The meal is eaten: its coins go into the restaurant's jar, once. */
+/** The meal is eaten: its coins go into the jar of the place, once. */
 export function finishMeal(at: CityObject, r: Resident): number {
   if (!r.meal || r.meal.left > 0 || r.meal.at !== at.uid) return 0;
-  const price = Math.min(mealPrice(r.meal.dish), CITY.jar - at.jar);
+  const price = Math.min(at.kind === 'city_bakery' ? CITY.snackPrice : mealPrice(r.meal.dish), CITY.jar - at.jar);
   at.jar += price;
   r.meal = null;
   r.hunger = 0;
@@ -337,14 +434,113 @@ export function collectJar(w: Wallet, o: CityObject): number {
   return n;
 }
 
+/** Whether a house on the road takes one more: a free place, room in the town, and water from the town's second level on. */
+export function takesNewcomer(t: Town, home: CityObject, water: boolean): boolean {
+  if (home.kind !== 'city_house' || t.residents.length >= Math.min(CITY.residents, levelOf(t).residents)) return false;
+  if (levelOf(t).water && !water) return false;
+  return t.residents.filter((r) => r.home === home.uid).length < places(home, water);
+}
+
 /** A newcomer for a house with a free place. */
 export function arrive(t: Town, home: CityObject, free: boolean): Resident | null {
   if (home.kind !== 'city_house' || !free || t.residents.length >= CITY.residents) return null;
   const id = t.residents.reduce((n, r) => Math.max(n, r.id), 0) + 1;
-  const r: Resident = { id, home: home.uid, look: (t.nextResident - 1) % CITY.looks, hunger: CITY.mealSeconds / 2, meal: null };
+  const r: Resident = { id, home: home.uid, look: (t.nextResident - 1) % CITY.looks, hunger: CITY.mealSeconds / 2, meal: null, job: null };
   t.nextResident++;
   t.residents.push(r);
   return r;
+}
+
+// ─── work ───────────────────────────────────────────────────────────────────
+
+const JOB_ORDER: readonly CityThing[] = ['city_restaurant', 'city_shop', 'city_bakery', 'city_farm', 'city_guard'];
+
+/**
+ * Who works where. `places` are the places of work that stand by the road; `free(r)` says whether a
+ * townsperson can work (their house is on the road). A worker whose place is gone is free again; an
+ * empty place takes the first free townsperson, restaurants first. True when anything changed.
+ */
+export function staff(t: Town, places: readonly Pick<CityObject, 'uid' | 'kind'>[], free: (r: Resident) => boolean): boolean {
+  let any = false;
+  const open = new Set(places.filter((p) => JOBS[p.kind]).map((p) => p.uid));
+  const taken = new Set<string>();
+  for (const r of t.residents) {
+    if (r.job && (!open.has(r.job) || taken.has(r.job) || !free(r))) {
+      r.job = null;
+      any = true;
+    }
+    if (r.job) taken.add(r.job);
+  }
+  const order = [...places].filter((p) => JOBS[p.kind] && !taken.has(p.uid)).sort((a, b) => JOB_ORDER.indexOf(a.kind) - JOB_ORDER.indexOf(b.kind) || Number(a.uid.slice(5)) - Number(b.uid.slice(5)));
+  for (const p of order) {
+    const r = t.residents.find((x) => !x.job && free(x));
+    if (!r) break;
+    r.job = p.uid;
+    any = true;
+  }
+  return any;
+}
+export const workerOf = (t: Town, uid: string): Resident | undefined => t.residents.find((r) => r.job === uid);
+
+// ─── the joy ring and the town's level ──────────────────────────────────────
+
+/**
+ * One more stud of the hall's joy ring. A full ring raises the town's level ('level'); at the
+ * highest level it pays coins and starts again ('ring'). Otherwise 'stud'.
+ */
+export function cheer(w: Wallet, t: Town): 'stud' | 'level' | 'ring' {
+  t.joy++;
+  if (t.joy < CITY.joy) return 'stud';
+  t.joy = 0;
+  if (t.level < LEVELS.length) {
+    t.level++;
+    return 'level';
+  }
+  w.coins += CITY.joyCoins;
+  w.city.earned += CITY.joyCoins;
+  return 'ring';
+}
+
+// ─── the shop, the bakery, the farm, the fountain, the guard ────────────────
+
+/** The shop buys a thing found in the world. */
+export function sell(w: Wallet, id: ItemId): number {
+  const price = SELL_PRICES[id];
+  if (!price || (w.inv[id] ?? 0) < 1) return 0;
+  w.inv[id] = (w.inv[id] ?? 0) - 1;
+  w.coins += price;
+  w.city.earned += price;
+  return price;
+}
+
+/**
+ * A bakery's pie or a farm's basket waits since this morning (the very first at once).
+ * `o.day` is the day the next one is due: 0 for a new building, so it is due on any day.
+ */
+export const giftReady = (o: CityObject, day: number): boolean => (o.kind === 'city_bakery' || o.kind === 'city_farm') && o.day <= day;
+
+/** The party takes the morning gift: what went into their things, or null. */
+export function takeGift(w: Wallet, o: CityObject, day: number): ItemId[] | null {
+  if (!giftReady(o, day)) return null;
+  o.day = day + 1;
+  const got: ItemId[] = o.kind === 'city_bakery' ? [BAKERY_GIFT] : [...FARM_BASKET];
+  for (const id of got) w.inv[id] = (w.inv[id] ?? 0) + 1;
+  return got;
+}
+
+/** A fountain with water cheers the town once a day. */
+export function fountainCheers(o: CityObject, day: number): boolean {
+  if (o.kind !== 'city_fountain' || o.day > day) return false;
+  o.day = day + 1;
+  return true;
+}
+
+/** A guard's win: coins into the tower's box (they never count for deeds or wishes). */
+export function guardWin(o: CityObject): number {
+  if (o.kind !== 'city_guard') return 0;
+  const n = Math.min(CITY.guardCoins, CITY.jar - o.jar);
+  o.jar += n;
+  return n;
 }
 
 // ─── the town of saves before v31 ───────────────────────────────────────────
@@ -418,9 +614,9 @@ export function upgradeCity30(d: Raw): Raw {
       if (recipe) for (const id of recipe.needs) pour(id, 1);
       for (let l = 0; l < level; l++) coins += UPGRADES[l];
     } else if (o.kind === 'city_dining') {
-      city.objects[uid] = { uid, kind: 'city_restaurant', level, stock: normalStock(o.stock), job: null, jar: 0 };
+      city.objects[uid] = { uid, kind: 'city_restaurant', level, stock: normalStock(o.stock), job: null, jar: 0, day: 0 };
     } else if (isThing(o.kind)) {
-      city.objects[uid] = { uid, kind: o.kind, level, stock: {}, job: null, jar: 0 };
+      city.objects[uid] = { uid, kind: o.kind, level, stock: {}, job: null, jar: 0, day: 0 };
     }
   }
   // a meal under way: the portion goes back onto the counter it came from
@@ -485,10 +681,23 @@ export function upgradeCity30(d: Raw): Raw {
     for (const r of old.residents ?? []) {
       if (!r || typeof r.home !== 'string' || city.objects[r.home]?.kind !== 'city_house' || town.residents.length >= CITY.residents) continue;
       const id = town.residents.length + 1;
-      town.residents.push({ id, home: r.home, look: (id - 1) % CITY.looks, hunger: real(r.hunger, CITY.mealSeconds), meal: null });
+      town.residents.push({ id, home: r.home, look: (id - 1) % CITY.looks, hunger: real(r.hunger, CITY.mealSeconds), meal: null, job: null });
     }
     town.nextResident = town.residents.length + 1;
     city.towns.push(town);
   }
   return { ...d, coins, inv, kit, placed, city };
+}
+
+/**
+ * v31 → v32: the town gets wishes, levels, deeds and work. A water tower the child already has stays
+ * theirs (its deed is done); a town that has begun gets its first shop into the box, once.
+ */
+export function upgradeCity31(d: Raw): Raw {
+  const city = normalCity(d.city);
+  const kit = { ...((d.kit as Record<string, number> | undefined) ?? {}) };
+  const hasTower = amount(kit.city_tower) > 0 || Object.values(city.objects).some((o) => o.kind === 'city_tower');
+  if (hasTower && !city.open.includes('city_tower')) city.open.push('city_tower');
+  if (city.unlocked && !Object.values(city.objects).some((o) => o.kind === 'city_shop') && !amount(kit.city_shop)) kit.city_shop = 1;
+  return { ...d, kit, city };
 }

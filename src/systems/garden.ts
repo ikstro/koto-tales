@@ -88,6 +88,7 @@ function tapped(ctx: Ctx, s: Standing): void {
       g.beds[key] = emptyBed(ctx.save.day);
       l.harvests++;
       giveItem(ctx, crop, GARDEN.harvest);
+      events.emit('garden:harvest', { crop });
       for (let i = 0; i < 4; i++) ctx.effects.sparkle(top(s, 0.5 + i * 0.15).add(new THREE.Vector3((i - 1.5) * 0.6, 0, (i % 2) - 0.5)), 0xfff176);
       ctx.effects.poof(top(s, 0.6), ITEMS[crop].color, 14);
       sfx.play('pickup', { pitch: 1.1 });
@@ -111,6 +112,7 @@ function tapped(ctx: Ctx, s: Standing): void {
     case 'water':
       g.beds[key] = water(b);
       l.waters++;
+      events.emit('garden:water', {});
       ctx.effects.ring(top(s, 0.4), WATER, 1.9);
       sfx.play('splash');
       setTimeout(() => sfx.play('splash', { pitch: 1.15, volume: 0.7 }), 600);

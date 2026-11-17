@@ -118,6 +118,9 @@ export class Arrow {
   /** Helpers' arrows hit softer than the child's own (difficulty). */
   damage = 1;
   by: Hero | null = null;
+  /** A town guard's shot: nobody's win (no loot, no count for tasks); `onHit` hears what it struck. */
+  nobodys = false;
+  onHit: ((m: Monster) => void) | null = null;
   /** The thrower's weapon: arrows point along the flight, the rest spin. */
   kind: WeaponKind = 'arrow';
   life = 2.2;

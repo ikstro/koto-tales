@@ -314,7 +314,8 @@ export function updateCombat(ctx: Ctx, dt: number): void {
             a.dead = true;
             break;
           }
-          damageMonster(ctx, m, a.damage, tmp.copy(a.vel).setY(0).normalize(), a.by ?? player);
+          damageMonster(ctx, m, a.damage, tmp.copy(a.vel).setY(0).normalize(), a.nobodys ? null : (a.by ?? player));
+          a.onHit?.(m);
           a.dead = true;
           break;
         }

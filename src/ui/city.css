@@ -51,3 +51,47 @@
 .town-plate .town-coin {
   transform: scale(0.52);
 }
+
+/* not opened yet: the building's dark silhouette, its deed's picture on a stud ring in front of it */
+.town-plate .town-locked > .bd .sp:not(.sh),
+.town-plate .town-locked > .sp:not(.sh) {
+  filter: brightness(0.3) saturate(0.25) opacity(0.9);
+}
+
+/* the deed sits at the silhouette's lower right: a small picture inside its ring of studs */
+.town-plate .town-deed {
+  left: 24px;
+  top: 30px;
+  transform: scale(0.9);
+  animation: town-deed-breathe 1.7s ease-in-out infinite;
+}
+
+.town-plate .town-deed > .pc:last-child {
+  scale: 0.74;
+}
+
+@keyframes town-deed-breathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+
+/* a small round picture at a tile's upper right: a wish, a job */
+.town-plate .town-badge {
+  position: absolute;
+  left: 20px;
+  top: -66px;
+  width: 54px;
+  height: 54px;
+  padding: 5px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #ffe3a3;
+  box-shadow: 0 3px 0 rgba(74, 44, 20, 0.35);
+  object-fit: contain;
+  pointer-events: none;
+}

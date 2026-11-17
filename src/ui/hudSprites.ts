@@ -380,6 +380,16 @@ export const SPRITES = {
   'b-city_restaurant': {w: 200,h: 200,oy: 1,x: 36,y: 64,cw: 128,ch: 123},
   'b-city_restaurant-sh': {w: 200,h: 200,oy: 1,x: 34,y: 92,cw: 166,ch: 104},
   'town-up': {w: 130,h: 130,oy: 0,x: 25,y: 20,cw: 80,ch: 77},
+  'b-city_shop': {w: 200,h: 200,oy: 1,x: 36,y: 45,cw: 128,ch: 140},
+  'b-city_shop-sh': {w: 200,h: 200,oy: 1,x: 36,y: 92,cw: 164,ch: 102},
+  'b-city_bakery': {w: 200,h: 200,oy: 1,x: 36,y: 46,cw: 126,ch: 146},
+  'b-city_bakery-sh': {w: 200,h: 200,oy: 1,x: 36,y: 90,cw: 164,ch: 110},
+  'b-city_farm': {w: 200,h: 200,oy: 1,x: 40,y: 71,cw: 122,ch: 115},
+  'b-city_farm-sh': {w: 200,h: 200,oy: 1,x: 38,y: 92,cw: 150,ch: 104},
+  'b-city_fountain': {w: 200,h: 200,oy: 1,x: 36,y: 85,cw: 128,ch: 108},
+  'b-city_fountain-sh': {w: 200,h: 200,oy: 1,x: 34,y: 84,cw: 140,ch: 114},
+  'b-city_guard': {w: 200,h: 200,oy: 1,x: 71,y: 50,cw: 58,ch: 112},
+  'b-city_guard-sh': {w: 200,h: 200,oy: 1,x: 72,y: 116,cw: 128,ch: 84},
 } satisfies Record<string, SpriteMeta>;
 
 export type SpriteName = keyof typeof SPRITES;

@@ -455,7 +455,7 @@ export class Hud {
   private foodOn: 'food' | 'icecream' | null = null;
   private foodShown = false;
   private bubble: { el: HTMLDivElement; lit: HTMLImageElement[]; pic: Piece; shown: boolean } | null = null;
-  private needs: { el: HTMLDivElement; img: HTMLImageElement; shown: boolean; src: string }[] = [];
+  private needs: { el: HTMLDivElement; img: HTMLImageElement; shown: boolean; src: string; num: HTMLDivElement; count: Counter }[] = [];
   private prompt: PromptKind | null = null;
   private kitItems: KitItem[] = [];
   private kitCells = new Map<string, { p: Piece; count: Counter | null; studs: HTMLElement[] }>();
@@ -1743,9 +1743,10 @@ export class Hud {
 
   /**
    * Small picture bubbles over a town's buildings and people (screen px): what each is short of —
-   * a road, the hall, food — or what waits there (coins). Pinned to the world; a handful at most.
+   * a road, the hall, food — or what waits there (coins), or what one of the townsfolk wishes for
+   * (`n`: how many more, on a number tile). Pinned to the world; a handful at most.
    */
-  setNeeds(list: readonly { x: number; y: number; img: string }[]): void {
+  setNeeds(list: readonly { x: number; y: number; img: string; n?: number }[]): void {
     const k = this.gAct.s * 0.5;
     for (let i = 0; i < Math.max(list.length, this.needs.length); i++) {
       let n = this.needs[i];
@@ -1767,7 +1768,9 @@ export class Hud {
         img.draggable = false;
         img.style.top = `${-TOP - 46}px`;
         p.pr.appendChild(img);
-        n = { el, img, shown: false, src: '' };
+        const num = div('kc need-num', p.pr);
+        num.style.cssText = 'left:34px;top:8px;transform:scale(0.62);display:none';
+        n = { el, img, shown: false, src: '', num, count: new Counter(new Piece(num, 'numtile', 0, 0, null)) };
         this.needs[i] = n;
       }
       if (!n.shown) {
@@ -1778,6 +1781,9 @@ export class Hud {
         n.src = b.img;
         n.img.src = b.img;
       }
+      const many = b.n !== undefined && b.n > 1;
+      if (many !== (n.num.style.display !== 'none')) n.num.style.display = many ? '' : 'none';
+      if (many) n.count.set(b.n!, false);
       n.el.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) scale(${k.toFixed(3)})`;
     }
   }

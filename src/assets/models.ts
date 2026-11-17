@@ -20,7 +20,7 @@ import { buildElf1, buildElf2, buildElf3, buildElfElder, buildElfKid, buildElfQu
 import { buildGnome1, buildGnome2, buildGnome3, buildGnomeElder, buildGnomeKid, buildGnomeKing } from './parts/gnome';
 import { buildRobot1, buildRobot2, buildRobot3, buildRobotChief, buildRobotElder, buildRobotKid } from './parts/robot';
 import { buildChessman } from './parts/chessman';
-import { COOK_LOOK, TOWN_LOOKS, buildTownsfolk } from './parts/townsfolk';
+import { COOK_LOOK, JOB_LOOKS, TOWN_LOOKS, buildTownsfolk } from './parts/townsfolk';
 import type { PieceKind, PieceSide } from '../content/chess';
 
 /**
@@ -68,9 +68,13 @@ export const PART_BUILDERS: Record<string, (skin: Skin) => Rig> = {
       (['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'] as PieceKind[]).map((kind) => [`chess_${side}_${kind}`, (skin: Skin) => buildChessman(skin, kind, side)]),
     ),
   ),
-  // the townsfolk: twelve looks (town_0 … town_11) and the cook, one builder
+  // the townsfolk: twelve looks (town_0 … town_11) and the working people (cook, baker, farmer, keeper, guard), one builder
   ...Object.fromEntries(TOWN_LOOKS.map((look, i) => [`town_${i}`, (skin: Skin) => buildTownsfolk(skin, look)])),
   town_cook: (skin: Skin) => buildTownsfolk(skin, COOK_LOOK),
+  town_baker: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.baker),
+  town_farmer: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.farmer),
+  town_keeper: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.keeper),
+  town_guard: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.guard),
 };
 
 const RIG_PARTS: Record<RigType, string[]> = {

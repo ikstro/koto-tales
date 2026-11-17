@@ -2,7 +2,9 @@
  * The town, played by a script (DESIGN.md «Town»): a hall, a house, a restaurant and a well go up;
  * the road is laid by walking; a townsperson comes by themselves; the basket feeds the cook; a meal
  * leaves coins in the jar; the hall's book sells a house and a carrot; all of it survives a reload;
- * and a town saved by the old rules (v30) comes back as a town by the new ones.
+ * a keeper comes to the shop, a wish is granted and lights a stud of the hall, a full ring raises the
+ * town, a deed opens the water tower, the bakery and the farm give their morning gifts, a guard stands
+ * on his tower; and a town saved by the old rules (v30) comes back as a town by the new ones.
  * Pictures of each stage go to design-lab/city/.   node tools/check/city.mjs
  */
 import { createServer } from 'vite';
@@ -30,6 +32,12 @@ const mark = async (stage) => {
   if (process.env.CITY_SHADERS) console.log(`shaders at ${stage}: ${await page.evaluate(() => window.__koto.perf.programs)}`);
 };
 const playing = () => page.waitForFunction(() => window.__koto?.state.playing, {}, { timeout: 120000 });
+/** The town's time runs on by so many seconds, with no monster about (one in the street would send everyone indoors). */
+const step = (seconds) =>
+  city((seconds) => {
+    window.__koto.city.calm();
+    window.__koto.city.step(seconds);
+  }, seconds);
 const building = (id) => city((id) => window.__koto.city.buildings.find((b) => b.id === id), id);
 const put = async (id) => {
   await city((id) => window.__kotoKit.pick(id), id);
@@ -63,7 +71,7 @@ try {
   const programs = await city(() => window.__koto.perf.programs);
   const shaders0 = await city(() => window.__koto.shaders());
   const kit = await city(() => window.__kotoKit.state.kit);
-  for (const id of ['city_hall', 'city_house', 'city_restaurant', 'city_well']) if (kit[id] !== 1) fail(`the first set has no ${id}`);
+  for (const id of ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_shop']) if (kit[id] !== 1) fail(`the first set has no ${id}`);
 
   // a house has nowhere to go before the hall stands
   await city(() => window.__kotoKit.pick('city_house'));
@@ -124,8 +132,8 @@ try {
   await mark('joined');
 
   // somebody comes by themselves
-  await city(() => window.__koto.city.step(12));
-  if ((await city(() => window.__koto.city.town.residents.length)) < 1) fail('nobody came to the house');
+  await step(12);
+  if ((await city(() => window.__koto.city.town.residents.length)) < 1) fail(`nobody came to the house (alarm: ${await city(() => window.__koto.city.alarm)})`);
   await wait(400);
   await shot('2-town');
   await mark('townsfolk');
@@ -148,7 +156,7 @@ try {
   if (stock !== 4) fail(`the cook got ${stock} products of 4`);
 
   // the cook cooks, the townsfolk eat, the jar fills
-  await city(() => window.__koto.city.step(150));
+  await step(150);
   const jar = await city((uid) => window.__koto.city.save.objects[uid].jar, restaurant.uid);
   if (jar < 1) fail('no meal was paid into the jar');
   await wait(300);
@@ -179,7 +187,132 @@ try {
   const paid = (await city(() => window.__koto.state.coins)) - coins;
   if (paid < jar) fail(`the jar held ${jar} coins and paid out ${paid}`);
 
-  // the hall's book: a house for coins by the tick, a carrot by one tap
+  // ── step 2 ──
+  // the shop goes up by the road; someone comes to work in it; a tap buys a product
+  // a level spot near the hall that nothing stands on, nearest first; the building goes up there and a road joins it
+  const used = [[0, 0], [-9, 2], [9, 2], [0, 9]];
+  const raise = async (id) => {
+    const at = await city(([hx, hz, used]) => {
+      const c = window.__koto.city;
+      const h0 = c.ground(hx, hz + 3);
+      const all = [];
+      for (let dx = -34; dx <= 34; dx += 2) for (let dz = -30; dz <= 34; dz += 2) all.push([dx, dz]);
+      all.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+      for (const [dx, dz] of all) {
+        if (Math.hypot(dx, dz) > 40 || used.some(([ux, uz]) => Math.abs(dx - ux) < 8 && Math.abs(dz - uz) < 8)) continue;
+        const h = c.ground(hx + dx, hz + dz);
+        let flat = Math.abs(h - h0) <= 2;
+        for (let ax = -2; ax <= 2 && flat; ax += 2) for (let az = -2; az <= 4 && flat; az += 2) flat = c.ground(hx + dx + ax, hz + dz + az) === h;
+        if (flat) return [dx, dz];
+      }
+      return null;
+    }, [hall.pos[0], hall.pos[2], used]);
+    if (!at) fail(`no level spot left for ${id}`);
+    used.push(at);
+    await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0] + at[0], hall.pos[2] + at[1]]);
+    await wait(700);
+    await put(id);
+    await city((id) => {
+      const all = window.__koto.city.buildings.filter((b) => b.id === id);
+      const b = all[all.length - 1];
+      window.__koto.city.goto(b.pos[0], b.pos[2] + 2.6);
+    }, id);
+    await wait(300);
+    return city(([x, z]) => window.__koto.city.layTo(x, z), [hall.pos[0], hall.pos[2] + 2.6]);
+  };
+  const laid = await raise('city_shop');
+  await wait(1500);
+  await step(70);
+  await wait(1300);
+  const shop = await building('city_shop');
+  if (!shop.town.joined) fail(`the shop is not joined to the road: laid ${JSON.stringify(laid)}, shop ${JSON.stringify(shop)}, hall ${hall.pos}`);
+  const workers = await city(() => window.__koto.city.town.residents.filter((r) => r.job).length);
+  if (workers < 2 || !shop.town.staffed) fail(`the cook and the keeper should be at work, ${workers} are`);
+  const c0 = await city(() => window.__koto.state.coins);
+  await city((uid) => window.__koto.city.tap(uid), shop.uid);
+  await wait(500);
+  if (!(await city(() => window.__koto.city.plate))) fail('the shop did not open');
+  await shot('7-shop');
+  await tapTile(1);
+  await wait(200);
+  if ((await city(() => window.__koto.state.coins)) >= c0) fail('a product cost nothing');
+  await tapTile('close');
+  await wait(300);
+
+  // a wish: a picture over a head or a door; granted, it pays and lights a stud of the hall
+  // (by now the townsfolk have wished by themselves; if not, one is asked for)
+  const wished = await city(() => {
+    if (!window.__koto.city.wishes.length) window.__koto.city.wish();
+    return window.__koto.city.wishes.map((w) => `${w.kind} ${w.what} ×${w.goal}`);
+  });
+  if (!wished.length) fail('nobody wished for anything');
+  await wait(1300);
+  await city(([x, z]) => window.__koto.city.goto(x, z), [house.pos[0] + 2, house.pos[2] + 4.5]);
+  await wait(900);
+  await shot('7-wish');
+  const c1 = await city(() => window.__koto.state.coins);
+  await city(() => window.__koto.city.grantAll());
+  await wait(400);
+  const joy = await city(() => ({ joy: window.__koto.city.town.joy, coins: window.__koto.state.coins, open: window.__koto.city.town.wishes.length }));
+  if (joy.joy !== wished.length || joy.coins < c1 + 5 * wished.length || joy.open) fail(`granted wishes (${wished}): ${JSON.stringify(joy)}`);
+
+  // a full ring raises the town
+  await city(() => {
+    window.__koto.city.town.joy = 7;
+    window.__koto.city.wish();
+    window.__koto.city.grantAll();
+  });
+  await wait(600);
+  if ((await city(() => window.__koto.city.town.level)) !== 2) fail('a full ring did not raise the town');
+  await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0], hall.pos[2] + 5]);
+  await wait(1500);
+  await shot('7-level2');
+
+  // the hall's book shows what is not opened yet as silhouettes with their deeds
+  await city((uid) => window.__koto.city.tap(uid), hall.uid);
+  await wait(600);
+  await shot('7-book-deeds');
+  if (process.env.CITY_UNTIL === 'deeds') process.exit(0);
+  await tapTile('close');
+  await wait(300);
+
+  // a deed: the garden bed watered three times opens the water tower and puts one into the box
+  if (!(await city(() => window.__koto.city.deeds.find((d) => d.kind === 'city_tower')))) fail('no deed for the water tower');
+  await city(() => (window.__koto.city.save.counts.watered += 3));
+  await wait(1600);
+  const deed = await city(() => ({ open: window.__koto.city.save.open.includes('city_tower'), kit: window.__kotoKit.state.kit.city_tower ?? 0 }));
+  if (!deed.open || deed.kit !== 1) fail(`the deed did not open the tower: ${JSON.stringify(deed)}`);
+
+  // the bakery, the farm, the fountain and a guard tower: up, joined, staffed; the morning gifts are taken on a tap
+  await city(() => {
+    const c = window.__koto.city.save;
+    for (const k of ['city_bakery', 'city_farm', 'city_fountain', 'city_guard']) if (!c.open.includes(k)) c.open.push(k);
+    for (const k of ['city_bakery', 'city_farm', 'city_fountain', 'city_guard', 'city_house']) window.__kotoKit.add(k);
+  });
+  for (const id of ['city_house', 'city_bakery', 'city_farm', 'city_fountain', 'city_guard']) await raise(id);
+  await wait(1500);
+  await step(140);
+  await wait(1300);
+  const work = await city(() => window.__koto.city.buildings.filter((b) => ['city_bakery', 'city_farm', 'city_guard'].includes(b.id)).map((b) => `${b.id}:${b.town.joined ? 'road' : 'no road'}:${b.town.staffed ? 'staffed' : 'empty'}`));
+  if (work.some((w) => !w.endsWith('road:staffed'))) fail(`work places: ${work}`);
+  for (const id of ['city_bakery', 'city_farm', 'city_fountain', 'city_guard']) {
+    const b = await building(id);
+    await city(([x, z]) => window.__koto.city.goto(x, z), [b.pos[0] - 1, b.pos[2] + 4.5]);
+    await wait(900);
+    await shot(`8-${id.slice(5)}`);
+  }
+  const pies = await city(() => window.__koto.city.inv.babusia_pie ?? 0);
+  const eggs = await city(() => window.__koto.city.inv.egg ?? 0);
+  await city((uid) => window.__koto.city.tap(uid), (await building('city_bakery')).uid);
+  await city((uid) => window.__koto.city.tap(uid), (await building('city_farm')).uid);
+  await wait(300);
+  const gifts = await city(() => ({ pies: window.__koto.city.inv.babusia_pie ?? 0, eggs: window.__koto.city.inv.egg ?? 0 }));
+  if (gifts.pies !== pies + 1 || gifts.eggs !== eggs + 1) fail(`the morning gifts: pies ${pies} → ${gifts.pies}, eggs ${eggs} → ${gifts.eggs}`);
+  const draws2 = await city(() => window.__koto.perf);
+  console.log(`step 2: wishes ${wished.join('; ')}`);
+  console.log(`step 2: draws ${draws2.calls}, shaders ${draws2.programs}, worst frame ${draws2.worst} ms, freezes ${draws2.freezes}`);
+
+  // the hall's book: a house for coins by the tick; the second tab shows the townsfolk
   await city((uid) => window.__koto.city.tap(uid), hall.uid);
   await wait(500);
   await shot('5-book');
@@ -192,10 +325,7 @@ try {
   if (got.kit !== had.kit + 1 || got.coins !== had.coins - 48) fail(`buying a house: ${JSON.stringify(had)} → ${JSON.stringify(got)}`);
   await tapTile(2);
   await wait(300);
-  await shot('5-book-products');
-  await tapTile(3);
-  await wait(200);
-  if ((await city(() => window.__koto.state.coins)) >= got.coins) fail('a product cost nothing');
+  await shot('5-book-people');
   await tapTile('close');
   await wait(300);
 
@@ -208,7 +338,7 @@ try {
   await wait(2500);
   const back = await city(() => ({ tiles: window.__koto.city.tiles, people: window.__koto.city.town.residents.length, earned: window.__koto.city.save.earned }));
   if (JSON.stringify(back) !== JSON.stringify(kept)) fail(`after a reload ${JSON.stringify(kept)} became ${JSON.stringify(back)}`);
-  if ((await city(() => window.__koto.city.joined.length)) !== 4) fail('the town is not joined after a reload');
+  if ((await city(() => window.__koto.city.joined.length)) !== 10) fail('the town is not joined after a reload');
 
   // the same town as an old save would hold it (v30): pieces of road, a dining area, a kitchen, a pipe
   await page.evaluate(() => dispatchEvent(new Event('pagehide')));
@@ -216,6 +346,12 @@ try {
     const s = JSON.parse(localStorage.getItem('koto-tales-save'));
     const town = s.city.towns[0];
     const objects = {};
+    const OLD = ['city_hall', 'city_house', 'city_restaurant', 'city_well'];
+    const firstHouse = s.placed.find((p) => p.id === 'city_house').uid;
+    s.placed = s.placed.filter((p) => !p.id.startsWith('city_') || (OLD.includes(p.id) && (p.id !== 'city_house' || p.uid === firstHouse)));
+    for (const uid of Object.keys(s.city.objects)) if (!s.placed.some((p) => p.uid === uid)) delete s.city.objects[uid];
+    town.residents = town.residents.filter((r) => r.home === firstHouse);
+    for (const k of Object.keys(s.kit)) if (k.startsWith('city_')) delete s.kit[k];
     for (const [uid, o] of Object.entries(s.city.objects)) objects[uid] = { uid, kind: o.kind === 'city_restaurant' ? 'city_dining' : o.kind, level: o.level, stock: o.kind === 'city_restaurant' ? o.stock : {}, job: null, water: 0 };
     objects['city-900'] = { uid: 'city-900', kind: 'city_kitchen', level: 1, stock: { carrot: 2 }, job: { recipe: 'none', left: 3 }, water: 0 };
     const y = s.placed.find((p) => p.id === 'city_hall').y;
@@ -258,6 +394,7 @@ try {
   if (now.tiles !== old.tiles || now.people !== old.people || now.joined !== 4) fail(`the old town came back as ${JSON.stringify(now)}`);
   if (now.kinds !== 'city_hall,city_house,city_restaurant,city_well') fail(`buildings after the change: ${now.kinds}`);
   for (const id of ['city_road', 'city_pipe', 'city_kitchen', 'city_dining']) if (now.kit[id]) fail(`${id} is still in the box`);
+  if (now.kit.city_shop !== 1) fail('an old town got no shop');
   await shot('6-old-save');
 
   if (errors.length) fail(`page errors:\n${errors.join('\n')}`);

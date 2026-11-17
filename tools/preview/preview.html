@@ -20,6 +20,10 @@ import { COMPANIONS } from '/src/content/companions.ts';
 
 const q = new URLSearchParams(location.search);
 const kind = q.get('kind'), id = q.get('id');
+// optional: `tick` (JSON merged into a building's tick, e.g. {"town":{…}}), `cam=game` (the game's
+// own steep view: 60° down from 14.2 blocks, FOV 45, buildings facing the camera, at the game's scale)
+const extra = q.get('tick') ? JSON.parse(q.get('tick')) : {};
+const game = q.get('cam') === 'game';
 const W = 1280, H = 800;
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -62,11 +66,19 @@ if (kind === 'monster' || kind === 'companion') {
     m.root.position.x = x; m.root.rotation.y = x < 0 ? 0.35 : -0.35; things.push(m.root);
   }
   span = Math.max(4, (things[0] && new THREE.Box3().setFromObject(things[0]).getSize(new THREE.Vector3()).y) * 2.2);
+} else if (kind === 'row') {
+  // several characters standing still side by side (`id` is a comma list of part ids)
+  const ids = id.split(',');
+  ids.forEach((pid, i) => {
+    const m = models.character({ kind: 'parts', id: pid }); m.update(0, 0);
+    m.root.position.x = (i - (ids.length - 1) / 2) * 1.15; m.root.rotation.y = game ? 0 : 0.25; things.push(m.root);
+  });
+  span = Math.max(4, ids.length * 1.15);
 } else if (kind === 'building') {
   const b = createBuilding(skin, id);
   const PW = { linked: true, on: true, low: false, charge: 0.5, sunYaw: 0.55, sunUp: 0.85 };
-  b.update(3.2, { beat: 1.05, playing: true, night: 0.35, power: PW });
-  b.root.rotation.y = -0.35; things.push(b.root);
+  b.update(3.2, { beat: 1.05, playing: true, night: 0.35, power: PW, ...extra });
+  b.root.rotation.y = game ? 0 : -0.35; things.push(b.root);
   const sz = new THREE.Box3().setFromObject(b.root).getSize(new THREE.Vector3());
   span = Math.max(4, sz.x * 1.6, sz.y * 1.4, sz.z * 1.6);
 } else if (kind === 'item' || kind === 'artifact') {
@@ -75,7 +87,7 @@ if (kind === 'monster' || kind === 'companion') {
   tile.position.y = 0.15; things.push(tile);
   o.scale.setScalar(1.8); o.position.y = 0.3; o.rotation.y = 0.5; things.push(o);
   span = 3.2;
-} else throw new Error(`kind "${kind}": monster | companion | building | item | artifact`);
+} else throw new Error(`kind "${kind}": monster | companion | building | item | artifact | row`);
 
 // the scale: one cream 1-block brick to the right (a hero is ~1.6 blocks tall)
 if (kind !== 'item' && kind !== 'artifact') {
@@ -89,9 +101,14 @@ scene.add(plate(n + 2, n, '#2f918b'));
 for (const t of things) { shadows(t); t.position.y += 0.2; scene.add(t); }
 const box = new THREE.Box3(); for (const t of things) box.expandByObject(t);
 const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
-const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 200);
-const r = Math.max(sz.x / (W / H), sz.y, sz.z) * 0.95 + 0.6;
-cam.position.set(c.x, c.y + r * 1.15, c.z + r * 2.1); cam.lookAt(c.x, c.y * 0.8, c.z);
+const cam = new THREE.PerspectiveCamera(game ? 45 : 30, W / H, 0.1, 200);
+if (game) {
+  const p = THREE.MathUtils.degToRad(60);
+  cam.position.set(c.x, 1 + Math.sin(p) * 14.2, c.z + Math.cos(p) * 14.2); cam.lookAt(c.x, 1, c.z);
+} else {
+  const r = Math.max(sz.x / (W / H), sz.y, sz.z) * 0.95 + 0.6;
+  cam.position.set(c.x, c.y + r * 1.15, c.z + r * 2.1); cam.lookAt(c.x, c.y * 0.8, c.z);
+}
 renderer.render(scene, cam);
 document.title = 'done';
 </script></body></html>

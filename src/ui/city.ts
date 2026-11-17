@@ -26,6 +26,10 @@ export interface TownTile {
   off?: boolean;
   /** Lifted: the tick buys this one. */
   chosen?: boolean;
+  /** Not opened yet: the building as a dark silhouette, its deed's picture on a ring of eight studs (`studs` lit). */
+  locked?: { img: string; studs: number };
+  /** A small round picture at the tile's upper right (what a townsperson wishes for, what they do). */
+  badge?: string;
   /** True: it hops; false: it shakes its head. */
   tap(): boolean;
 }
@@ -200,6 +204,24 @@ export class TownPlate {
         }
         if (t.off) p.el.classList.add('town-off');
         if (t.chosen) p.el.classList.add('town-chosen');
+        if (t.locked) {
+          p.el.classList.add('town-locked');
+          const deed = document.createElement('div');
+          deed.className = 'kc town-deed';
+          p.el.appendChild(deed);
+          const ring = new Piece(deed, 'ring', 0, 0, null);
+          for (let n = 0; n < 8; n++) ring.layer(`ring-lit-${n}` as SpriteName, 'sp lit').style.visibility = n < t.locked.studs ? '' : 'hidden';
+          const pic = new Piece(deed, 'sticker-on', 0, -TOP, null);
+          pic.pr.appendChild(picture(t.locked.img, -TOP - 46));
+        }
+        if (t.badge) {
+          const badge = document.createElement('img');
+          badge.className = 'town-badge';
+          badge.src = t.badge;
+          badge.alt = '';
+          badge.draggable = false;
+          p.pr.appendChild(badge);
+        }
         if (t.count !== undefined) number(p.pr, t.count, 40, t.sprite ? -16 : 6);
         if (t.price !== undefined) {
           const tag = document.createElement('div');
