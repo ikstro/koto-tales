@@ -1,8 +1,10 @@
 /**
  * The town's roads as they are seen (DESIGN.md «Town»): toy cobbles laid over the ground, which
- * itself never changes. Four instanced draws for a whole town, rebuilt only when a tile is laid or
- * lifted or the water moves: a warm stone bed and cream cobbles under every block of a tile, and
- * along the road little coral hydrants, each with a blue drop while water runs under it.
+ * itself never changes. A few instanced draws for a whole town, rebuilt only when a tile is laid or
+ * lifted or the water or the light moves: a warm stone bed and cream cobbles under every block of a
+ * tile, along the road little coral hydrants, each with a blue drop while water runs under it, and,
+ * once the town has a substation, teal street lamps whose heads glow while it has power (their halos
+ * are the lanterns' own draw, render/lanterns.ts).
  * No lights, no shaders of its own: the skin's plastic, prepared under the title by the shader gate.
  */
 import * as THREE from 'three';
@@ -14,6 +16,10 @@ const BED = '#b98d5a';
 const COBBLES = ['#f6e3b4', '#f0d9a2', '#fbeccb', '#ecd09a'];
 const CORAL = '#e0583f';
 const DROP = '#3d9be9';
+const LAMP_POST = '#2f918b';
+const LAMP_GLASS = '#ffd98a';
+/** A street lamp's head above the road. */
+export const LAMP_H = 1.72;
 /** The bed's top and the cobbles' top above the ground: low, so feet do not sink into the road. */
 const BED_H = 0.05;
 const COBBLE_H = 0.045;
@@ -68,6 +74,30 @@ function dropGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** A street lamp's post: a foot, a slim pole, a cap over the head. */
+function lampGeometry(): THREE.BufferGeometry {
+  const foot = new THREE.CylinderGeometry(0.13, 0.16, 0.1, 10);
+  foot.translate(0, 0.05, 0);
+  const pole = new THREE.CylinderGeometry(0.045, 0.06, LAMP_H - 0.2, 8);
+  pole.translate(0, (LAMP_H - 0.2) / 2 + 0.08, 0);
+  const cap = new THREE.CylinderGeometry(0.06, 0.2, 0.1, 10);
+  cap.translate(0, LAMP_H + 0.16, 0);
+  return merged([foot, pole, cap]);
+}
+
+/** Its head: a round glass. */
+function lampHeadGeometry(): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(0.15, 10, 8);
+  g.translate(0, LAMP_H, 0);
+  return g;
+}
+
+/** About every seventh tile carries a street lamp, at the corner across from a hydrant's. */
+const hasLamp = (key: number): boolean => {
+  const [tx, tz] = tileOf(key);
+  return (((tx * 5 + tz * 3) % 7) + 7) % 7 === 3;
+};
+
 /** Every `EVERY`-th tile along a road carries a hydrant, at its corner. */
 const hasHydrant = (key: number): boolean => {
   const [tx, tz] = tileOf(key);
@@ -79,6 +109,11 @@ export class RoadView {
   private cobbles: THREE.InstancedMesh;
   private hydrants: THREE.InstancedMesh;
   private drops: THREE.InstancedMesh;
+  private lamps: THREE.InstancedMesh;
+  private heads: THREE.InstancedMesh;
+  private headsOff: THREE.InstancedMesh;
+  /** Where the lit lamps' heads are (world): the lanterns' draw puts a halo at each. */
+  readonly glows: [number, number, number][] = [];
   private t = 0;
   private dropAt: [number, number, number][] = [];
 
@@ -102,6 +137,12 @@ export class RoadView {
     this.hydrants.castShadow = true;
     this.drops = make('townDrops', dropGeometry(), skin.partMaterial(DROP, { emissive: true }), maxTiles);
     this.drops.receiveShadow = false;
+    const lamps = Math.ceil(maxTiles / 4);
+    this.lamps = make('townLamps', lampGeometry(), skin.partMaterial(LAMP_POST), lamps);
+    this.lamps.castShadow = true;
+    this.heads = make('townLampHeads', lampHeadGeometry(), skin.partMaterial(LAMP_GLASS, { emissive: true }), lamps);
+    this.heads.receiveShadow = false;
+    this.headsOff = make('townLampHeadsOff', lampHeadGeometry(), skin.partMaterial('#cfd6d2'), lamps);
     // one cobble's colour set at once, so the instanced colour buffer exists before the first frame
     this.cobbles.setColorAt(0, new THREE.Color(COBBLES[0]));
   }
@@ -111,17 +152,23 @@ export class RoadView {
   }
 
   set visible(on: boolean) {
-    this.beds.visible = this.cobbles.visible = this.hydrants.visible = this.drops.visible = on;
+    this.beds.visible = this.cobbles.visible = this.hydrants.visible = this.drops.visible = this.lamps.visible = this.heads.visible = this.headsOff.visible = on;
   }
 
-  /** Lays the meshes out again for these tiles; `wet` are the tiles water runs under; blocks `under` a building are left out. */
-  rebuild(world: Pick<IWorld, 'groundHeight'>, tiles: Iterable<number>, wet: ReadonlySet<number>, under: (x: number, z: number) => boolean = () => false): void {
+  /**
+   * Lays the meshes out again for these tiles; `wet` are the tiles water runs under; blocks `under` a
+   * building are left out. `lamps`: the town has a substation ('dark'), and it has power ('lit').
+   */
+  rebuild(world: Pick<IWorld, 'groundHeight'>, tiles: Iterable<number>, wet: ReadonlySet<number>, under: (x: number, z: number) => boolean = () => false, lamps: 'none' | 'dark' | 'lit' = 'none'): void {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     let cells = 0;
     let posts = 0;
     let drops = 0;
+    let poles = 0;
     this.dropAt.length = 0;
+    this.glows.length = 0;
+    const maxPoles = this.lamps.instanceMatrix.count;
     const maxCells = this.beds.instanceMatrix.count;
     const maxPosts = this.hydrants.instanceMatrix.count;
     for (const key of tiles) {
@@ -150,7 +197,22 @@ export class RoadView {
           this.drops.setMatrixAt(drops++, m);
         }
       }
+      if (lamps !== 'none' && hasLamp(key) && poles < maxPoles && !under(tx * TILE + 1, tz * TILE + 1)) {
+        const x = tx * TILE + 1.76;
+        const z = tz * TILE + 1.76;
+        const y = world.groundHeight(tx * TILE + 1, tz * TILE + 1) + BED_H;
+        m.makeTranslation(x, y, z);
+        this.lamps.setMatrixAt(poles, m);
+        this.heads.setMatrixAt(poles, m);
+        this.headsOff.setMatrixAt(poles, m);
+        poles++;
+        if (lamps === 'lit') this.glows.push([x, y, z]);
+      }
     }
+    this.lamps.count = poles;
+    this.heads.count = lamps === 'lit' ? poles : 0;
+    this.headsOff.count = lamps === 'lit' ? 0 : poles;
+    for (const mesh of [this.lamps, this.heads, this.headsOff]) mesh.instanceMatrix.needsUpdate = true;
     this.beds.count = this.cobbles.count = cells;
     this.hydrants.count = posts;
     this.drops.count = drops;

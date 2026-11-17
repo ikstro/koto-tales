@@ -8,7 +8,7 @@ import { MONSTERS, MONSTER_ORDER } from '../content/monsters';
 
 /** The town's people: twelve looks and the five who work (assets/parts/townsfolk.ts). */
 const TOWN_FACES = 12;
-const TOWN_JOBS = ['cook', 'keeper', 'baker', 'farmer', 'guard'] as const;
+const TOWN_JOBS = ['cook', 'keeper', 'baker', 'farmer', 'guard', 'postman', 'doctor', 'teacher', 'fireman', 'actor', 'soldier'] as const;
 
 /** A dish lies flat on its plate: seen from above, as at the table. */
 const DISH_TILT = 0.8;

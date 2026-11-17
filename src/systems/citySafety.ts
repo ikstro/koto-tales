@@ -28,3 +28,20 @@ export function citySafeAt(x: number, z: number, extra = 0): Point | null {
 export function inCitySafe(x: number, z: number, extra = 0): boolean {
   return citySafeAt(x, z, extra) !== null;
 }
+
+type Round = { x: number; z: number; r: number };
+let care: Round | null = null;
+let calm: Round[] = [];
+const inside = (c: Round | null, x: number, z: number, extra = 0): boolean => !!c && Math.hypot(x - c.x, z - c.z) < c.r + extra;
+
+/** A town whose hospital works: on its ground hearts come back as fast as at home. */
+export function setCityCare(c: Round | null): void {
+  care = c;
+}
+export const inCityCare = (x: number, z: number): boolean => inside(care, x, z);
+
+/** Towns whose fire station works: the fire wind keeps off their whole ground. */
+export function setCityCalm(list: Round[]): void {
+  calm = list;
+}
+export const inCityCalm = (x: number, z: number, extra = 0): boolean => calm.some((c) => inside(c, x, z, extra));

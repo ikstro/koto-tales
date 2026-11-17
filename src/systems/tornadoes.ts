@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { inCitySafe } from './citySafety';
+import { inCityCalm, inCitySafe } from './citySafety';
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
 import { TORNADO } from '../content/tornadoes';
@@ -66,7 +66,7 @@ function nearBlue(ctx:Ctx,s:State):boolean {
 /** Safe areas include the whole vortex radius, rather than only its centre. */
 export function fireProtected(ctx: Ctx, x: number, z: number): boolean {
   const margin=TORNADO.fire.reach+1;
-  if(inCitySafe(x,z,margin)) return true;
+  if(inCitySafe(x,z,margin) || inCityCalm(x,z,margin)) return true;
   if(ctx.house && Math.hypot(x-ctx.house.centre.x,z-ctx.house.centre.z)<15+margin) return true;
   if(inSafeRing(ctx.save.babusia,x,z,margin) || ctx.boss?.inZone(x,z,margin)) return true;
   return inVillage(ctx,x,z,margin);

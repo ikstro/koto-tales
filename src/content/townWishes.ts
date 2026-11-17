@@ -162,11 +162,12 @@ export function dropWishes(t: Town): boolean {
  * The thanks for a granted wish, once: coins (5…8), and every third time a product on top.
  * The wish is taken off the town's list; the joy ring's stud is the caller's (`cheer`).
  */
-export function grant(w: Wallet, t: Town, wish: Wish): { coins: number; item: ItemId | null } | null {
+export function grant(w: Wallet, t: Town, wish: Wish, bonus = 0): { coins: number; item: ItemId | null } | null {
   const i = t.wishes.indexOf(wish);
   if (i < 0 || !wishDone(wish)) return null;
   t.wishes.splice(i, 1);
-  const coins = 5 + ((t.wished + wish.id) % 4);
+  // a town whose school works thanks with a few coins more
+  const coins = 5 + ((t.wished + wish.id) % 4) + bonus;
   const item = t.wished % 3 === 0 ? PRODUCTS[(t.wished + wish.id) % PRODUCTS.length] : null;
   w.coins += coins;
   w.city.earned += coins;

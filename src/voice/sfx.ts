@@ -341,6 +341,14 @@ const recipes: Record<SfxName, (k: K) => void> = {
     tone(k, 2360, 0.24, 0.5, 0.015, 'sine', 1300, 0.02);
     hiss(k, 0, 1.0, 0.07, 'bandpass', 700, 2200, 0.9, 0.12);
   },
+  toot(k) {
+    // «ту-ту»: two soft steam-whistle notes, each a chord of two pipes over a breath of steam
+    for (const at of [0, 0.34]) {
+      tone(k, 740, at, 0.26, 0.09, 'triangle', 730, 0.03);
+      tone(k, 932, at, 0.26, 0.07, 'triangle', 920, 0.03);
+      hiss(k, at, 0.24, 0.05, 'bandpass', 2400, 1800, 1.2, 0.03);
+    }
+  },
   nope(k) {
     // a soft «ні-ні»: two little hums, the second lower, like a toy shaking its head
     tone(k, 520, 0, 0.13, 0.12, 'triangle', 470, 0.02);

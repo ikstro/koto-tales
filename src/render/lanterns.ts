@@ -5,7 +5,8 @@
  *   - a soft additive glow around it and a warm pool of light on the ground under it (one draw:
  *     two quads per lantern, billboarded / laid flat in the vertex shader). Brighter at night.
  * No light per lantern. Both draws exist on every quality level. Lanterns inside the boss's
- * wasteland pulse gently: they are the ones cracking its armour.
+ * wasteland pulse gently: they are the ones cracking its armour. The same glow draw lights the
+ * town's street lamps (`setStreetGlows`): a halo at each lamp's head, a pool on the road under it.
  *
  * Lanterns are only ever built (house, the child, the boss fight), so the list starts from the
  * world's edits and follows `block:placed` / `block:broken`.
@@ -17,7 +18,7 @@ import { events } from '../core/events';
 import { B } from '../world/blocks';
 
 /** Lanterns drawn at most, nearest first, and how far from the focus. */
-const MAX = 48;
+const MAX = 64;
 const RANGE = 44;
 const REFRESH = 0.25;
 
@@ -27,6 +28,9 @@ let glowGeo: THREE.InstancedBufferGeometry | null = null;
 let glow: THREE.Mesh | null = null;
 let refreshT = 0;
 let dirty = true;
+/** The town's lit street lamps: their feet (world) and how high their heads are. */
+let street: readonly (readonly [number, number, number])[] = [];
+let streetLift = 0;
 const uniforms = { uTime: { value: 0 }, uNight: { value: 0 } };
 
 /** Cap, pyramid roof, knob and ring handle, standing on the block's top (block bottom-centre = origin). */
@@ -54,6 +58,7 @@ function capGeometry(): THREE.BufferGeometry {
 const GLOW_VERT = /* glsl */ `
 attribute vec3 aCenter;
 attribute float aPulse;
+attribute float aLift;
 uniform float uTime;
 uniform float uNight;
 varying vec2 vQ;
@@ -66,7 +71,7 @@ void main() {
   vec4 mv;
   if (position.z < 0.5) {
     // a halo facing the camera, a little in front of the block so the block does not cut it
-    mv = modelViewMatrix * vec4(aCenter + vec3(0.0, 0.5, 0.0), 1.0);
+    mv = modelViewMatrix * vec4(aCenter + vec3(0.0, aLift, 0.0), 1.0);
     mv.xyz += normalize(-mv.xyz) * 0.85;
     mv.xy += position.xy * (1.3 + 0.35 * p);
     vA = mix(0.32, 0.9, uNight) * (1.0 + 0.7 * p);
@@ -108,8 +113,16 @@ function glowGeometry(): THREE.InstancedBufferGeometry {
   g.setIndex(idx);
   g.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3));
   g.setAttribute('aPulse', new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1));
+  g.setAttribute('aLift', new THREE.InstancedBufferAttribute(new Float32Array(MAX).fill(0.5), 1));
   g.instanceCount = 0;
   return g;
+}
+
+/** The town's lit street lamps (systems/townRoads.ts): a halo `lift` above each foot, a pool at it. Only by night. */
+export function setStreetGlows(feet: readonly (readonly [number, number, number])[], lift: number): void {
+  street = feet.map((p) => [p[0], p[1], p[2]] as const);
+  streetLift = lift;
+  dirty = true;
 }
 
 export function initLanterns(ctx: Ctx): void {
@@ -149,7 +162,7 @@ export function initLanterns(ctx: Ctx): void {
 }
 
 const m4 = new THREE.Matrix4();
-const near: [number, number, number, number][] = [];
+const near: [number, number, number, number, number][] = [];
 
 /** Every frame: the glow breathes; every quarter second the nearest lanterns are picked again. */
 export function updateLanterns(ctx: Ctx, dt: number): void {
@@ -171,25 +184,44 @@ export function updateLanterns(ctx: Ctx, dt: number): void {
       keys.delete(k);
       continue;
     }
-    near.push([x, y, z, d]);
+    near.push([x, y, z, d, 0]);
+  }
+  // street lamps glow from dusk till dawn
+  if (uniforms.uNight.value > 0.35) {
+    for (const [x, y, z] of street) {
+      const d = Math.hypot(x - f.x, z - f.z);
+      if (d <= RANGE) near.push([x, y, z, d, 1]);
+    }
   }
   near.sort((a, b) => a[3] - b[3]);
   const n = Math.min(MAX, near.length);
   const centre = glowGeo.getAttribute('aCenter') as THREE.InstancedBufferAttribute;
   const pulse = glowGeo.getAttribute('aPulse') as THREE.InstancedBufferAttribute;
+  const lift = glowGeo.getAttribute('aLift') as THREE.InstancedBufferAttribute;
   const boss = ctx.boss;
   for (let i = 0; i < n; i++) {
-    const [x, y, z] = near[i];
+    const [x, y, z, , lamp] = near[i];
+    if (lamp) {
+      // a street lamp has its own post: only the glow
+      m4.makeScale(0, 0, 0);
+      caps.setMatrixAt(i, m4);
+      centre.setXYZ(i, x, y, z);
+      pulse.setX(i, 0);
+      lift.setX(i, streetLift);
+      continue;
+    }
     // a cap only where the top is open (a lantern under another block keeps its glow)
     m4.makeTranslation(x + 0.5, y, z + 0.5);
     if (ctx.world.getBlock(x, y + 1, z) !== 0) m4.makeScale(0, 0, 0);
     caps.setMatrixAt(i, m4);
     centre.setXYZ(i, x + 0.5, y, z + 0.5);
     pulse.setX(i, boss && boss.alive && boss.inZone(x + 0.5, z + 0.5) ? 1 : 0);
+    lift.setX(i, 0.5);
   }
   caps.count = n;
   caps.instanceMatrix.needsUpdate = true;
   glowGeo.instanceCount = n;
   centre.needsUpdate = true;
   pulse.needsUpdate = true;
+  lift.needsUpdate = true;
 }

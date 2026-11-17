@@ -884,6 +884,43 @@ shoot('mark-monster', roundTile(0.52, '#8e3fb0', zombieOnPurple, 0.3), 66, 66, {
 shoot('map-portal', roundTile(0.62, C.teal, printSwirl, 0.3), 76, 76, { shadow: 'mark-sh', dpr: LO });
 shoot('map-lighthouse', lighthousePiece(false), 100, 110, { oy: 0.6, dpr: LO });
 shoot('map-lighthouse-lit', lighthousePiece(true), 100, 110, { oy: 0.6, shadow: 'map-lighthouse-sh', dpr: LO });
+/**
+ * A town (src/assets/city.ts, the hall): cream walls under a blue gable roof, a teal door between two
+ * lit windows, a little cream turret with a blue cap on the ridge, and a big pennant on its pole in the
+ * town's colour (0 coral, 1 blue, 2 green), leaning back a little so it reads from above; a cream rim
+ * keeps the blue one apart from the roof. On a small mustard tile, like home.
+ */
+function townHallPiece(flag) {
+  const g = new THREE.Group();
+  const box = (w, h, d, color, x, y, z, opt) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.25), M(color, opt)); m.position.set(x, y, z); g.add(m); return m; };
+  g.add(new THREE.Mesh(roundDisc(0.85, 0.24, 0.07), M(C.mustard)));
+  const B = 0.24, WH = 0.6;
+  box(1.2, WH, 0.82, '#f6e2b0', 0, B + WH / 2, -0.04);
+  box(1.28, 0.07, 0.9, C.mustard, 0, B + WH, -0.04);
+  const s = new THREE.Shape(); s.moveTo(-0.74, 0); s.lineTo(0, 0.42); s.lineTo(0.74, 0); s.closePath();
+  const rg = new THREE.ExtrudeGeometry(s, { depth: 0.92, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3 });
+  rg.translate(0, 0, -0.5);
+  const roof = new THREE.Mesh(rg, M(C.blue)); roof.position.y = B + WH + 0.03; g.add(roof);
+  box(0.26, 0.38, 0.08, C.teal, 0, B + 0.19, 0.38);
+  for (const sx of [-1, 1]) box(0.2, 0.2, 0.06, '#ffd23a', sx * 0.38, B + 0.33, 0.37, { emissive: true });
+  // the turret on the ridge, its stepped cap, the pole and the pennant
+  const TY = B + WH + 0.22, TZ = 0.1, TH = 0.5;
+  box(0.4, TH, 0.4, '#f6e2b0', 0, TY + TH / 2, TZ);
+  box(0.14, 0.18, 0.05, C.teal, 0, TY + TH - 0.17, TZ + 0.2);
+  box(0.48, 0.07, 0.48, C.mustard, 0, TY + TH + 0.02, TZ);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.32, 4), M('#2163b3')); cap.rotation.y = Math.PI / 4; cap.position.set(0, TY + TH + 0.21, TZ); g.add(cap);
+  const PY = TY + TH + 0.34, PH = 0.66;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, PH, 8), M('#c9cdd2')); pole.position.set(0, PY + PH / 2, TZ); g.add(pole);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), M(C.mustard)); knob.position.set(0, PY + PH + 0.04, TZ); g.add(knob);
+  const col = [C.coral, C.blue, C.green][flag];
+  const pen = new THREE.Group(); pen.position.set(0.03, PY + PH - 0.26, TZ); pen.rotation.x = -0.5; g.add(pen);
+  const flat = (w, h, d, color, x, y, z) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.015), M(color)); m.position.set(x, y, z); pen.add(m); };
+  flat(0.86, 0.54, 0.04, CREAM, 0.43, 0, 0);
+  flat(0.79, 0.47, 0.06, col, 0.43, 0, 0);
+  flat(0.16, 0.16, 0.075, CREAM, 0.4, 0, 0);
+  return g;
+}
+for (const n of [0, 1, 2]) shoot('map-town-' + n, townHallPiece(n), 100, 110, { oy: 0.35, dpr: LO });
 // task picture (kit plate «next reward»): a round tile like the moon's
 shoot('task-lighthouse', roundTile(1, C.navy, printLighthouse, 0.6), 130, 130, { shadow: 'tile6-sh' });
 /** A music note: the action prompt next to the DJ console (switch the song). */

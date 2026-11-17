@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { claimHall, isCity, newCityObject, townAt, type CityThing, type Town } from '../content/city';
+import { claimHall, hallFits, isCity, newCityObject, townAt, type CityThing, type Town } from '../content/city';
 import type { LineId } from '../content/lines';
 import type { IWorld } from '../contracts';
 import { overlapsBlock } from '../actors/physics';
@@ -483,6 +483,14 @@ function findSpotNow(ctx: Ctx): void {
   if (spot && isCity(card.id) && card.id !== 'city_hall' && !townFor(ctx, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2)) {
     spot = null;
     noSpot = 'city_far';
+  }
+  // a hall begins a town of its own: not on another town's ground or next to it
+  if (spot && card.id === 'city_hall') {
+    const again = ctx.save.city.packed.find((uid) => ctx.save.city.objects[uid]?.kind === 'city_hall') ?? null;
+    if (!hallFits(ctx.save.city, again, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2)) {
+      spot = null;
+      noSpot = 'city_hall_close';
+    }
   }
   ctx.hud.setKitReady(!!spot);
 }

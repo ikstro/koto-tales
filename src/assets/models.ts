@@ -75,6 +75,12 @@ export const PART_BUILDERS: Record<string, (skin: Skin) => Rig> = {
   town_farmer: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.farmer),
   town_keeper: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.keeper),
   town_guard: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.guard),
+  town_postman: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.postman),
+  town_doctor: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.doctor),
+  town_teacher: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.teacher),
+  town_fireman: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.fireman),
+  town_actor: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.actor),
+  town_soldier: (skin: Skin) => buildTownsfolk(skin, JOB_LOOKS.soldier),
 };
 
 const RIG_PARTS: Record<RigType, string[]> = {

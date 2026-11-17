@@ -19,6 +19,17 @@ export interface DeedCounts {
   danced: number;
   /** Зомбіки beaten. */
   zombies: number;
+  /** Сиреноголові, Павучки and Кістлявчики beaten. */
+  sirens: number;
+  spiders: number;
+  skeletons: number;
+  /** Defences of a town beaten off. */
+  waves: number;
+  /** Tales done, nights slept, villages that are friends, giants beaten. */
+  tales: number;
+  slept: number;
+  friends: number;
+  giants: number;
 }
 
 export interface Deed {
@@ -35,6 +46,15 @@ export const DEEDS: readonly Deed[] = [
   { kind: 'city_farm', level: 1, count: 'harvests', goal: 3 },
   { kind: 'city_fountain', level: 2, count: 'danced', goal: 60 },
   { kind: 'city_guard', level: 2, count: 'zombies', goal: 15 },
+  { kind: 'city_power', level: 3, count: 'sirens', goal: 8 },
+  { kind: 'city_barracks', level: 3, count: 'waves', goal: 2 },
+  { kind: 'city_post', level: 3, count: 'tales', goal: 2 },
+  { kind: 'city_hospital', level: 3, count: 'spiders', goal: 10 },
+  { kind: 'city_station', level: 3, count: 'friends', goal: 1 },
+  { kind: 'city_school', level: 4, count: 'slept', goal: 3 },
+  { kind: 'city_fire', level: 4, count: 'skeletons', goal: 8 },
+  { kind: 'city_theatre', level: 4, count: 'tales', goal: 3 },
+  { kind: 'city_monument', level: 4, count: 'giants', goal: 1 },
 ];
 
 /** The deeds in plain words, for the parents' page («Зміст гри»). */
@@ -44,9 +64,46 @@ export const DEED_ABOUT: Readonly<Record<string, string>> = {
   city_farm: 'зібрати 3 врожаї з грядки',
   city_fountain: 'протанцювати 60 секунд',
   city_guard: 'здолати 15 Зомбіків',
+  city_power: 'здолати 8 Сиреноголових',
+  city_barracks: 'двічі захистити місто від монстрів',
+  city_post: 'закінчити 2 казки',
+  city_hospital: 'здолати 10 Павучків',
+  city_station: 'потоваришувати з одним селом',
+  city_school: 'проспати 3 ночі',
+  city_fire: 'здолати 8 Кістлявчиків',
+  city_theatre: 'закінчити 3 казки',
+  city_monument: 'здолати велетня',
 };
 
 export const deedOf = (kind: string): Deed | undefined => DEEDS.find((d) => d.kind === kind);
+
+/** What of a save the deeds read. */
+export interface DeedWorld {
+  city: CitySave;
+  stats: { danced: number; slept: number };
+  defeated: Partial<Record<string, number>>;
+  tales: { done: readonly string[] };
+  villages: Partial<Record<string, { done: readonly unknown[] }>>;
+  boss: { levels: Readonly<Record<string, number>> };
+}
+
+/** The counters of a save, as the deeds count them (a village is a friend after its three tasks; a giant's level is one more a win). */
+export const deedCounts = (s: DeedWorld): DeedCounts => ({
+  ...s.city.counts,
+  danced: s.stats.danced,
+  zombies: s.defeated.zombie ?? 0,
+  sirens: s.defeated.sirenhead ?? 0,
+  spiders: s.defeated.spider ?? 0,
+  skeletons: s.defeated.skeleton ?? 0,
+  tales: s.tales.done.length,
+  slept: s.stats.slept,
+  friends: Object.values(s.villages).filter((v) => (v?.done.length ?? 0) >= 3).length,
+  giants: Object.values(s.boss.levels).reduce((n, level) => n + Math.max(0, level - 1), 0),
+});
+
+const LEVEL_WORDS = ['', '', ' другого рівня', ' третього рівня', ' четвертого рівня'];
+/** «у місті другого рівня», for the parents' page. */
+export const deedLevelWords = (d: Deed): string => LEVEL_WORDS[d.level] ?? '';
 /** The highest level among the save's towns (1 with none). */
 export const topLevel = (city: CitySave): number => city.towns.reduce((m, t) => Math.max(m, t.level), 1);
 

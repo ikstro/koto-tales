@@ -4,6 +4,7 @@ import { MONSTERS, MONSTER_ORDER } from '../content/monsters';
 import { DISHES, OWN_PAGE, RECIPES, RECIPE_ORDER, type RecipeCard } from '../content/recipes';
 import { CASTLE_CARDS } from '../content/castles';
 import { FIGURES, learnedPieces, pieceLine } from '../content/chess';
+import { CITY, flagOf } from '../content/city';
 import { TALES, type TaleCard } from '../content/tales';
 import { RACE_CARDS } from '../content/villages';
 import { RACES } from '../world/villages';
@@ -111,14 +112,21 @@ export class Album {
       entries.push({ img: `${import.meta.env.BASE_URL}hud/piece-${kind}.png`, got: learned.includes(kind), line: pieceLine(kind), count: 0 });
     }
 
+    // the towns («Міста»): each of the three once its hall has been put up (×N townsfolk); a row of their own
+    const towns = entries.length;
+    for (let flag = 0; flag < CITY.towns; flag++) {
+      const t = save.city.towns.find((x) => flagOf(x) === flag && x.hall !== null);
+      entries.push({ img: `${import.meta.env.BASE_URL}hud/map-town-${flag}.png`, got: !!t, line: 'album_town', count: t?.residents.length ?? 0 });
+    }
+
     // the treasures: the artifacts, from a row of their own, always with the gold rim
     const treasures = entries.length;
     for (const id of ARTIFACT_ORDER()) {
       entries.push({ img: this.portraits.artifacts[id], got: found.has(`a:${id}`), line: ARTIFACTS[id].line, count: 0, gold: true });
     }
 
-    // each part starts a row of its own: finds, the book of tales, the recipes, the chess pieces, the treasures
-    const parts = [0, book, recipes, figures, treasures, entries.length].filter((v, i, a) => i === 0 || v > a[i - 1] || i === a.length - 1);
+    // each part starts a row of its own: finds, the book of tales, the recipes, the chess pieces, the towns, the treasures
+    const parts = [0, book, recipes, figures, towns, treasures, entries.length].filter((v, i, a) => i === 0 || v > a[i - 1] || i === a.length - 1);
     const rowsOf = (cols: number) => parts.slice(1).reduce((n, end, i) => n + Math.ceil((end - parts[i]) / cols), 0);
     // as many columns as keep the stickers biggest on this screen
     const size = (cols: number) => {

@@ -4,7 +4,9 @@
  * leaves coins in the jar; the hall's book sells a house and a carrot; all of it survives a reload;
  * a keeper comes to the shop, a wish is granted and lights a stud of the hall, a full ring raises the
  * town, a deed opens the water tower, the bakery and the farm give their morning gifts, a guard stands
- * on his tower; and a town saved by the old rules (v30) comes back as a town by the new ones.
+ * on his tower; a town of level 2 brings a second hall, which begins a second town far from the first,
+ * and a tap on a town's mark carries the party there; and a town saved by the old rules (v30) comes
+ * back as a town by the new ones.
  * Pictures of each stage go to design-lab/city/.   node tools/check/city.mjs
  */
 import { createServer } from 'vite';
@@ -61,6 +63,8 @@ try {
     const s = freshSave();
     s.tales.done = ['fish'];
     s.kit.windmill = 1;
+    // the portal is the box's first reward, long before a town: a tap on a town's mark jumps through it
+    s.progress.got.push('portal');
     s.coins = 200;
     s.inv = { carrot: 6, potato: 6, cherry: 4 };
     localStorage.setItem('koto-tales-save', JSON.stringify(s));
@@ -264,6 +268,7 @@ try {
   });
   await wait(600);
   if ((await city(() => window.__koto.city.town.level)) !== 2) fail('a full ring did not raise the town');
+  if ((await city(() => window.__kotoKit.state.kit.city_hall ?? 0)) !== 1) fail('a town of level 2 brought no second hall');
   await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0], hall.pos[2] + 5]);
   await wait(1500);
   await shot('7-level2');
@@ -312,12 +317,55 @@ try {
   console.log(`step 2: wishes ${wished.join('; ')}`);
   console.log(`step 2: draws ${draws2.calls}, shaders ${draws2.programs}, worst frame ${draws2.worst} ms, freezes ${draws2.freezes}`);
 
+  // ── step 3 ──
+  // a second hall: not next to the first town; far away it begins a town of its own
+  await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0] + 30, hall.pos[2] + 6]);
+  await wait(600);
+  await city(() => window.__kotoKit.pick('city_hall'));
+  await wait(400);
+  if (await city(() => window.__kotoKit.state.spot)) fail('a second hall found a spot next to the first town');
+  await city(() => window.__kotoKit.pick(null));
+  let second = null;
+  for (const [dx, dz] of [[112, 0], [-112, 0], [0, 112], [0, -112], [90, 90]]) {
+    await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0] + dx, hall.pos[2] + dz]);
+    await wait(3000);
+    await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0] + dx, hall.pos[2] + dz]);
+    await wait(400);
+    await city(() => window.__kotoKit.pick('city_hall'));
+    await wait(400);
+    if (await city(() => window.__kotoKit.state.spot)) {
+      await city(() => window.__kotoKit.place());
+      await wait(1800);
+      second = [dx, dz];
+      break;
+    }
+    await city(() => window.__kotoKit.pick(null));
+  }
+  if (!second) fail('no ground for a second hall');
+  const towns = await city(() => ({ list: window.__koto.city.towns, here: window.__koto.city.town?.id, awake: window.__koto.city.awake }));
+  if (towns.list.length !== 2 || towns.here !== 2 || !towns.awake) fail(`a second town: ${JSON.stringify(towns)}`);
+  if (Math.hypot(towns.list[0].x - towns.list[1].x, towns.list[0].z - towns.list[1].z) < 96) fail('the two halls stand too close');
+  if (towns.list[0].people < 1 || towns.list[1].people !== 0) fail(`each town keeps its own people: ${JSON.stringify(towns.list)}`);
+  await shot('9-second-town');
+  // both towns are marks on the big map
+  await city(() => window.__kotoMap.open());
+  await wait(2500);
+  await shot('9-towns-on-map');
+  await city(() => window.__kotoMap.close());
+  await wait(500);
+  // its mark on the map carries the party back to the first town
+  await city(() => window.__koto.city.jump(1));
+  await wait(4500);
+  const backHome = await city(() => ({ here: window.__koto.city.town?.id, pos: window.__koto.state.pos }));
+  if (backHome.here !== 1 || Math.hypot(backHome.pos[0] - hall.pos[0], backHome.pos[2] - hall.pos[2]) > 8) fail(`the jump to town 1: ${JSON.stringify(backHome)}`);
+  await wait(1500);
+
   // the hall's book: a house for coins by the tick; the second tab shows the townsfolk
   await city((uid) => window.__koto.city.tap(uid), hall.uid);
   await wait(500);
   await shot('5-book');
   const had = await city(() => ({ coins: window.__koto.state.coins, kit: window.__kotoKit.state.kit.city_house ?? 0 }));
-  await tapTile(3);
+  await tapTile(4);
   await wait(200);
   await tapTile('ok');
   await wait(200);
@@ -325,12 +373,170 @@ try {
   if (got.kit !== had.kit + 1 || got.coins !== had.coins - 48) fail(`buying a house: ${JSON.stringify(had)} → ${JSON.stringify(got)}`);
   await tapTile(2);
   await wait(300);
+  await shot('5-book-services');
+  await tapTile(3);
+  await wait(300);
   await shot('5-book-people');
   await tapTile('close');
   await wait(300);
 
+  // ── step 4 ──
+  // the big town: every service opened and up by the road, a windmill by the substation
+  const BIG = ['city_power', 'city_barracks', 'city_post', 'city_hospital', 'city_station', 'city_school', 'city_fire', 'city_theatre'];
+  await city((kinds) => {
+    const c = window.__koto.city.save;
+    for (const k of [...kinds, 'city_monument']) {
+      if (!c.open.includes(k)) c.open.push(k);
+      window.__kotoKit.add(k);
+    }
+    for (const k of ['city_bench', 'city_flag', 'city_house', 'windmill']) window.__kotoKit.add(k);
+    window.__koto.city.town.level = 4;
+    window.__koto.city.town.joy = 0;
+  }, BIG);
+  // the water tower from the deed carries the water to the far houses and the fountain: a town of level 4 wants water, light and fun
+  for (const id of ['city_tower', 'city_house', 'city_house', ...BIG]) await raise(id);
+  // the tower made better twice: the water runs under every road of this sprawling town
+  await city(() => {
+    for (const o of Object.values(window.__koto.city.save.objects)) if (o.kind === 'city_tower') o.level = 2;
+  });
+  const sub = await building('city_power');
+  // beside it: what stands within 7 blocks joins by itself
+  let mill = null;
+  for (const [dx, dz] of [[3, 0], [-3, 0], [0, -3], [2.5, 2.5], [-2.5, 2.5], [3, 4], [-3, 4]]) {
+    await city(([x, z]) => window.__koto.city.goto(x, z), [sub.pos[0] + dx, sub.pos[2] + dz]);
+    await wait(700);
+    await city(() => window.__kotoKit.pick('windmill'));
+    await wait(400);
+    const spot = await city(() => window.__kotoKit.state.spot);
+    if (spot && Math.hypot(spot.x + 0.5 - sub.pos[0], spot.z + 0.5 - sub.pos[2]) < 5) {
+      await city(() => window.__kotoKit.place());
+      await wait(1500);
+      mill = spot;
+      break;
+    }
+    await city(() => window.__kotoKit.pick(null));
+  }
+  if (!mill) fail('no spot for a windmill beside the substation');
+  // pride needs no road: the monument, a bench and a flag stand before the hall
+  for (const [id, dx] of [['city_monument', -5], ['city_bench', 5], ['city_flag', 8]]) {
+    await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0] + dx, hall.pos[2] + 6]);
+    await wait(600);
+    await put(id);
+  }
+  await wait(1500);
+  const up = await city((kinds) => window.__koto.city.buildings.filter((b) => kinds.includes(b.id)).map((b) => `${b.id}:${b.town.joined ? 'road' : 'no road'}`), [...BIG, 'city_monument', 'city_bench', 'city_flag']);
+  if (up.length !== BIG.length + 3 || up.some((w) => !w.endsWith(':road'))) fail(`the big town's buildings: ${up}`);
+  if (!(await city(() => window.__koto.city.big.lightOn))) fail(`a substation with a windmill beside it (${JSON.stringify(mill)}, the substation at ${sub.pos}) did not light the town: ${JSON.stringify(await city(() => window.__kotoPower.state))}`);
+  const soldiers = await city(() => window.__koto.city.big.soldiers);
+  if (soldiers.shown !== 3) fail(`three soldiers at the barracks, got ${JSON.stringify(soldiers)}`);
+
+  // people come while their houses have water, light and something for fun; the services find their workers
+  for (let i = 0; i < 6; i++) {
+    await step(100);
+    await wait(700);
+  }
+  const big = await city((kinds) => ({ people: window.__koto.city.town.residents.length, fun: window.__koto.city.big.funOn, school: window.__koto.city.big.schoolOn, needs: window.__koto.city.needs, work: window.__koto.city.buildings.filter((b) => kinds.includes(b.id)).map((b) => `${b.id.slice(5)}:${b.town.staffed ? 'staffed' : 'empty'}`) }), ['city_post', 'city_hospital', 'city_school', 'city_fire', 'city_theatre']);
+  console.log(`step 4: ${big.people} townsfolk; ${big.work.join(', ')}; needs ${big.needs.join()}`);
+  if (big.work.some((w) => !w.endsWith(':staffed'))) fail(`the services have no workers: ${big.work}`);
+  if (!big.fun || !big.school) fail(`fun ${big.fun}, school ${big.school}`);
+  for (const id of [...BIG, 'city_monument']) {
+    const b = await building(id);
+    await city(([x, z]) => window.__koto.city.goto(x, z), [b.pos[0] - 1, b.pos[2] + 4.5]);
+    await wait(900);
+    await shot(`10-${id.slice(5)}`);
+  }
+
+  // the post office opens what waits in the postbox at home
+  const post = await building('city_post');
+  const waiting = await city(() => window.__koto.city.mailbox());
+  await city(() => window.__koto.city.mail(7));
+  await wait(1300);
+  const c4 = await city(() => window.__koto.state.coins);
+  await city((uid) => window.__koto.city.tap(uid), post.uid);
+  await wait(1200);
+  const mail = await city(() => ({ coins: window.__koto.state.coins, left: window.__koto.city.mailbox() }));
+  if (mail.left !== waiting || mail.coins !== c4 + 7) fail(`the post office: ${c4} → ${JSON.stringify(mail)} (${waiting} waited before)`);
+
+  // a monster in the street: the soldiers run at it; their win is coins in a box, not the party's
+  const barracks = await building('city_barracks');
+  // the party keeps away, so that the win is nobody's but the town's
+  const off = Math.hypot(hall.pos[0] - barracks.pos[0], hall.pos[2] - barracks.pos[2]) || 1;
+  await city(([x, z]) => window.__koto.city.goto(x, z), [barracks.pos[0] + ((hall.pos[0] - barracks.pos[0]) / off) * 24, barracks.pos[2] + ((hall.pos[2] - barracks.pos[2]) / off) * 24]);
+  await wait(600);
+  const boxes = () => city(() => Object.values(window.__koto.city.save.objects).filter((o) => o.kind === 'city_barracks' || o.kind === 'city_guard').reduce((n, o) => n + (o.jar ?? 0), 0));
+  const box0 = await boxes();
+  await city(([x, z]) => window.__koto.city.monster('zombie', x, z), [barracks.pos[0] + 2, barracks.pos[2] + 4]);
+  await wait(900);
+  await shot('10-soldiers-fight');
+  await page.waitForFunction(() => !window.__koto.city.monsterLeft(), {}, { timeout: 30000 }).catch(() => fail('the soldiers did not beat a monster in the street'));
+  await wait(500);
+  if ((await boxes()) !== box0 + 2) fail(`a win in the street should put 2 coins into a box: ${box0} → ${await boxes()}`);
+
+  // a soldier comes along with the party, and goes back on a second tap
+  await city(([x, z]) => window.__koto.city.goto(x, z), [barracks.pos[0], barracks.pos[2] + 5]);
+  await wait(800);
+  await city(() => window.__koto.city.soldier());
+  await city(([x, z]) => window.__koto.city.goto(x, z), [barracks.pos[0] + 7, barracks.pos[2] + 11]);
+  await wait(4500);
+  const along = await city(() => ({ s: window.__koto.city.big.soldiers, pos: window.__koto.state.pos }));
+  if (!along.s.escort || Math.hypot(along.s.escort[0] - along.pos[0], along.s.escort[2] - along.pos[2]) > 5) fail(`a soldier walking with the party: ${JSON.stringify(along)}`);
+  await shot('10-soldier-along');
+  await city(() => window.__koto.city.soldier());
+  await wait(600);
+  if ((await city(() => window.__koto.city.big.soldiers)).escort) fail('the soldier did not go back to his post');
+
+  // evening: the lamps along the road glow, the theatre plays and lights a stud of the joy ring
+  const day = await city(() => window.__koto.state.time);
+  const stage = await building('city_theatre');
+  await city(([x, z]) => window.__koto.city.goto(x, z), [stage.pos[0] - 1, stage.pos[2] + 5.5]);
+  await city(() => window.__koto.city.time(0.69));
+  await wait(2500);
+  const joy0 = await city(() => window.__koto.city.town.joy);
+  if (!((await city(() => window.__koto.city.big.show)) > 0)) fail('the theatre did not begin its evening show');
+  await wait(2500);
+  await shot('10-show');
+  await step(14);
+  await wait(500);
+  const played = await city(() => ({ show: window.__koto.city.big.show, joy: window.__koto.city.town.joy }));
+  if (played.show > 0 || played.joy !== joy0 + 1) fail(`after the show: ${JSON.stringify(played)} (joy was ${joy0})`);
+  await city(() => window.__koto.city.time(0.8));
+  await city(([x, z]) => window.__koto.city.goto(x, z), [hall.pos[0], hall.pos[2] + 6]);
+  await wait(2500);
+  await shot('10-lamps-night');
+
+  // a full ring at the top level is the town's festival
+  const c5 = await city(() => window.__koto.state.coins);
+  await city(() => {
+    window.__koto.city.town.joy = 7;
+    window.__koto.city.wish();
+    window.__koto.city.grantAll();
+  });
+  await wait(2500);
+  const feast = await city(() => ({ left: window.__koto.city.big.festival, level: window.__koto.city.town.level, joy: window.__koto.city.town.joy, coins: window.__koto.state.coins }));
+  if (!(feast.left > 0) || feast.level !== 4 || feast.joy > 2 || feast.coins < c5 + 20) fail(`the festival: ${JSON.stringify(feast)} (coins were ${c5})`);
+  await shot('10-festival');
+  await step(26);
+  await wait(400);
+  if ((await city(() => window.__koto.city.big.festival)) > 0) fail('the festival did not end');
+  await city((t) => window.__koto.city.time(t), day);
+  await wait(1500);
+
+  // the train: a tap on the station carries the party to the other town
+  await city((uid) => window.__koto.city.tap(uid), (await building('city_station')).uid);
+  await wait(1200);
+  await shot('10-train');
+  await page.waitForFunction(() => window.__koto.city.town?.id === 2, {}, { timeout: 15000 }).catch(() => fail('the train did not reach the second town'));
+  await wait(2500);
+  await shot('10-train-there');
+  await city(() => window.__koto.city.jump(1));
+  await wait(4500);
+  if ((await city(() => window.__koto.city.town?.id)) !== 1) fail('no way back to the first town');
+  const draws4 = await city(() => window.__koto.perf);
+  console.log(`step 4: draws ${draws4.calls}, shaders ${draws4.programs}, worst frame ${draws4.worst} ms, freezes ${draws4.freezes}`);
+
   // all of it is still there after a reload
   const kept = await city(() => ({ tiles: window.__koto.city.tiles, people: window.__koto.city.town.residents.length, earned: window.__koto.city.save.earned }));
+  const keptJoined = await city(() => window.__koto.city.joined.length);
   await page.evaluate(() => dispatchEvent(new Event('pagehide')));
   await page.reload();
   await playing();
@@ -338,7 +544,7 @@ try {
   await wait(2500);
   const back = await city(() => ({ tiles: window.__koto.city.tiles, people: window.__koto.city.town.residents.length, earned: window.__koto.city.save.earned }));
   if (JSON.stringify(back) !== JSON.stringify(kept)) fail(`after a reload ${JSON.stringify(kept)} became ${JSON.stringify(back)}`);
-  if ((await city(() => window.__koto.city.joined.length)) !== 10) fail('the town is not joined after a reload');
+  if ((await city(() => window.__koto.city.joined.length)) !== keptJoined) fail('the town is not joined after a reload');
 
   // the same town as an old save would hold it (v30): pieces of road, a dining area, a kitchen, a pipe
   await page.evaluate(() => dispatchEvent(new Event('pagehide')));
@@ -348,7 +554,7 @@ try {
     const objects = {};
     const OLD = ['city_hall', 'city_house', 'city_restaurant', 'city_well'];
     const firstHouse = s.placed.find((p) => p.id === 'city_house').uid;
-    s.placed = s.placed.filter((p) => !p.id.startsWith('city_') || (OLD.includes(p.id) && (p.id !== 'city_house' || p.uid === firstHouse)));
+    s.placed = s.placed.filter((p) => !p.id.startsWith('city_') || (OLD.includes(p.id) && (p.id !== 'city_house' || p.uid === firstHouse) && (p.id !== 'city_hall' || p.uid === town.hall)));
     for (const uid of Object.keys(s.city.objects)) if (!s.placed.some((p) => p.uid === uid)) delete s.city.objects[uid];
     town.residents = town.residents.filter((r) => r.home === firstHouse);
     for (const k of Object.keys(s.kit)) if (k.startsWith('city_')) delete s.kit[k];

@@ -296,8 +296,14 @@ function chimneySmoke(skin: Skin, root: THREE.Object3D, at: V3, n = 5): Smoke {
 
 /** Where the hall's turret, belfry or clock tower stands: on the ridge, over the middle of the hall. */
 const HALL_CZ = -0.55;
-/** The pennant's height on the turret (level 1), the belfry (2) and the clock tower (3). */
-const FLAG_YS = [4.12, 4.29, 5.58];
+/** The pennant's height on the turret (level 1), the belfry (2), the clock tower (3) and its golden dome (4). */
+const FLAG_YS = [4.12, 4.29, 5.58, 5.9];
+/** The pennant's colour and its dark hem for each town (`town.flag`): 0 coral, 1 blue, 2 green. */
+const FLAG_COLOURS: [string, string][] = [
+  [CORAL, CORAL_DARK],
+  [BLUE, BLUE_DARK],
+  [GREEN, GREEN_DARK],
+];
 /** Where the bell hangs from in the belfry (level 2) and in the tower (3), and its size there. */
 const BELL_Y2 = 3.08;
 const BELL_Y3 = 4.24;
@@ -338,10 +344,14 @@ function tiltedDisc(p: PartBuilder, c: V3, ax: number, size: number, depth: numb
  * and cornice, a blue tiled gable roof facing the front with a diamond window in the gable, a teal
  * door in the middle, lit windows either side and on the ends, a stone step, a cobble path and two
  * potted bushes on the doorstep row. It grows with the town (`town.level`), all three built at once
- * and switched by `visible`: a little shuttered turret on the ridge with a coral pennant (1); an open
+ * and switched by `visible`: a little shuttered turret on the ridge with a pennant in the town's colour
+ * (`town.flag`: coral, blue or green) (1); an open
  * belfry with a mustard bell swinging gently (2); a clock tower out of the roof, a round cream clock
  * leaning back a little with two dark hands slowly going round, the bell in the open belfry over it,
- * a stepped blue spire with the pennant, and a second, teal pennant over the front gable (3).
+ * a stepped blue spire with the pennant, and a second, teal pennant over the front gable (3); the same
+ * tower crowned with a golden dome, wider than the tower, golden finials at its corners, a little
+ * lantern and a golden spire carrying the pennant (4). In the town's festival (`town.feast`) a string
+ * of bulbs along the front gable and the side eaves blinks in turn, coral, mustard and teal.
  * Over the door a dark wooden shelf leans out towards the camera with the town's joy (`town.joy`):
  * eight round studs in a gentle arch, the lit ones glowing gold, the rest teal; a newly lit one pops.
  */
@@ -465,15 +475,7 @@ export function createCityHall(skin: Skin): BuildingModel {
     }
   }
   w.box([0.72, 0.05, 0.05], [0, BELL_Y3 + 0.05, CZ], WOOD_DARK);
-  // the stepped blue spire, the pole and its knob
   w.box([1.0, 0.08, 1.0], [0, 4.4, CZ], MUSTARD);
-  w.box([0.86, 0.12, 0.86], [0, 4.5, CZ], BLUE);
-  w.box([0.66, 0.12, 0.66], [0, 4.62, CZ], BLUE_LIGHT);
-  w.box([0.46, 0.12, 0.46], [0, 4.74, CZ], BLUE);
-  w.box([0.28, 0.12, 0.28], [0, 4.86, CZ], BLUE_LIGHT);
-  w.box([0.14, 0.1, 0.14], [0, 4.97, CZ], BLUE_DARK);
-  w.box([0.05, 0.76, 0.05], [0, 5.4, CZ], STEEL);
-  w.box([0.12, 0.12, 0.12], [0, 5.82, CZ], MUSTARD);
   // a dark floor in the belfry, so the bell shows against it from above
   w.box([0.7, 0.02, 0.7], [0, 3.81, CZ], WOOD_DARK);
   // the second pennant's pole out of the roof's front right corner
@@ -505,6 +507,90 @@ export function createCityHall(skin: Skin): BuildingModel {
     .box([0.24, 0.03, 0.035], [0.12, -0.09, 0], TEAL_DARK)
     .box([0.08, 0.08, 0.04], [0.13, 0.005, 0], CREAM)
     .done();
+
+  // level 3: the stepped blue spire over the belfry, the pole and its knob
+  const spire = new THREE.Group();
+  spire.name = 'spire';
+  tower.add(spire);
+  kit
+    .part('spire', spire)
+    .box([0.86, 0.12, 0.86], [0, 4.5, CZ], BLUE)
+    .box([0.66, 0.12, 0.66], [0, 4.62, CZ], BLUE_LIGHT)
+    .box([0.46, 0.12, 0.46], [0, 4.74, CZ], BLUE)
+    .box([0.28, 0.12, 0.28], [0, 4.86, CZ], BLUE_LIGHT)
+    .box([0.14, 0.1, 0.14], [0, 4.97, CZ], BLUE_DARK)
+    .box([0.05, 0.76, 0.05], [0, 5.4, CZ], STEEL)
+    .box([0.12, 0.12, 0.12], [0, 5.82, CZ], MUSTARD)
+    .done();
+
+  // level 4: a golden dome over the belfry, wider than the tower, golden finials at its corners,
+  // a little lantern and a golden spire that is the pennant's pole
+  const dome = new THREE.Group();
+  dome.name = 'dome';
+  tower.add(dome);
+  const dm = kit.part('dome', dome);
+  octagon(dm, 1.02, 0.1, 4.44, MUSTARD_DARK, 0, CZ);
+  const DOME: [number, number][] = [[1.12, 0.16], [1.06, 0.16], [0.94, 0.14], [0.76, 0.12], [0.54, 0.1], [0.3, 0.08]];
+  let dy = 4.54;
+  DOME.forEach(([s, h], i) => {
+    octagon(dm, s, h, dy, i % 2 ? MUSTARD : WARM, 0, CZ);
+    dy += h;
+  });
+  // a bright band round the dome's belly
+  octagon(dm, 1.15, 0.04, 4.62, '#fff1b8', 0, CZ);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      dm.box([0.12, 0.1, 0.12], [sx * 0.46, 4.49, CZ + sz * 0.46], MUSTARD_DARK);
+      dm.box([0.08, 0.14, 0.08], [sx * 0.46, 4.61, CZ + sz * 0.46], WARM);
+      dm.box([0.05, 0.05, 0.05], [sx * 0.46, 4.71, CZ + sz * 0.46], MUSTARD);
+    }
+  }
+  // the lantern on top: four little posts and a cap, then the spire
+  dm.box([0.24, 0.04, 0.24], [0, dy + 0.02, CZ], MUSTARD_DARK);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) dm.box([0.05, 0.18, 0.05], [sx * 0.08, dy + 0.13, CZ + sz * 0.08], WARM);
+  dm.box([0.12, 0.16, 0.12], [0, dy + 0.12, CZ], WOOD_DARK);
+  dm.box([0.26, 0.05, 0.26], [0, dy + 0.245, CZ], MUSTARD);
+  dm.box([0.16, 0.08, 0.16], [0, dy + 0.31, CZ], WARM);
+  dm.box([0.05, FLAG_YS[3] + 0.2 - (dy + 0.35), 0.05], [0, (FLAG_YS[3] + 0.2 + dy + 0.35) / 2, CZ], WARM);
+  dm.box([0.13, 0.13, 0.13], [0, FLAG_YS[3] + 0.26, CZ], WARM);
+  dm.done();
+
+  // the festival: a string of bulbs along the front gable's eaves and both side eaves, blinking in turn
+  // in coral, mustard and teal (one glow per colour, so three draws); built once, hidden otherwise
+  const feast = new THREE.Group();
+  feast.name = 'feast';
+  feast.visible = false;
+  root.add(feast);
+  const FEAST_COLOURS = [new THREE.Color('#ff6a4a'), new THREE.Color(WARM), new THREE.Color('#3fc4b8')];
+  const bulbMats = FEAST_COLOURS.map((c) => {
+    const m = ownGlow(skin, '#ffffff');
+    setGlow(m, c, 1);
+    return m;
+  });
+  const wire = kit.part('feastWire', feast);
+  const bulbParts = FEAST_COLOURS.map((_, i) => kit.part(`feastBulb${i}`, feast));
+  let nBulb = 0;
+  const bulb = (x: number, y: number, z: number): void => {
+    wire.box([0.05, 0.04, 0.05], [x, y + 0.045, z], CHARCOAL);
+    bulbParts[nBulb++ % 3].box([0.14, 0.16, 0.14], [x, y - 0.05, z], GLOW);
+  };
+  // the front gable's two slopes, just in front of the roof's edge, and the apex
+  const RZ = 0.52;
+  const rakeY = (x: number): number => 1.76 + 0.78 * (1 - Math.abs(x) / 1.5) + 0.12;
+  for (const s of [-1, 1]) wire.beam([s * 1.5, rakeY(1.5) + 0.04, RZ], [0, rakeY(0) + 0.04, RZ], 0.025, CHARCOAL);
+  for (let i = -6; i <= 6; i++) {
+    const x = (i / 6) * 1.42;
+    bulb(x, rakeY(x), RZ);
+  }
+  // the side eaves, under the roof's lower edge
+  for (const s of [-1, 1]) {
+    wire.box([0.025, 0.025, 1.9], [s * 1.54, 1.76, -0.55], CHARCOAL);
+    for (let i = 0; i < 6; i++) bulb(s * 1.54, 1.72, -1.4 + i * 0.34);
+  }
+  wire.done();
+  bulbParts.forEach((bp, i) => {
+    for (const m of bp.done()) m.material = bulbMats[i];
+  });
 
   // the bell (levels 2, 3): hung by its top, swinging a little from side to side
   const bell = new THREE.Group();
@@ -542,55 +628,76 @@ export function createCityHall(skin: Skin): BuildingModel {
     joyPop.push(JOY_POP);
   }
 
-  // the pennant: two pieces that wave, the outer one following the inner
+  // the pennant: two pieces that wave, the outer one following the inner. One set per town colour,
+  // all in the kit's shared plastic (no material of its own), so a hall shows its town's by `visible`
   const flag = new THREE.Group();
   flag.position.set(0.025, FLAG_YS[0], CZ);
   root.add(flag);
-  kit
-    .part('flagA', flag)
-    .box([0.32, 0.34, 0.035], [0.16, 0, 0], CORAL)
-    .box([0.32, 0.04, 0.04], [0.16, -0.15, 0], CORAL_DARK)
-    .box([0.11, 0.08, 0.045], [0.15, -0.035, 0], CREAM)
-    .box([0.13, 0.04, 0.045], [0.15, 0.025, 0], CREAM)
-    .box([0.07, 0.04, 0.045], [0.15, 0.06, 0], CREAM)
-    .done();
   const tip = new THREE.Group();
   tip.position.set(0.32, 0, 0);
   flag.add(tip);
-  kit
-    .part('flagB', tip)
-    .box([0.18, 0.26, 0.035], [0.09, 0.01, 0], CORAL)
-    .box([0.14, 0.14, 0.035], [0.25, 0.03, 0], CORAL)
-    .box([0.18, 0.04, 0.04], [0.09, -0.11, 0], CORAL_DARK)
-    .done();
+  const flagSets: THREE.Mesh[][] = FLAG_COLOURS.map(([c, dark], i) => [
+    ...kit
+      .part(`flagA${i}`, flag)
+      .box([0.32, 0.34, 0.035], [0.16, 0, 0], c)
+      .box([0.32, 0.04, 0.04], [0.16, -0.15, 0], dark)
+      .box([0.11, 0.08, 0.045], [0.15, -0.035, 0], CREAM)
+      .box([0.13, 0.04, 0.045], [0.15, 0.025, 0], CREAM)
+      .box([0.07, 0.04, 0.045], [0.15, 0.06, 0], CREAM)
+      .done(),
+    ...kit
+      .part(`flagB${i}`, tip)
+      .box([0.18, 0.26, 0.035], [0.09, 0.01, 0], c)
+      .box([0.14, 0.14, 0.035], [0.25, 0.03, 0], c)
+      .box([0.18, 0.04, 0.04], [0.09, -0.11, 0], dark)
+      .done(),
+  ]);
+  const showFlag = (n: number): void => flagSets.forEach((set, i) => set.forEach((m) => (m.visible = i === n)));
+  showFlag(0);
 
   markShadows(root);
   let t = 0;
   let shownLevel = 0;
   let shownJoy = -1;
+  let shownFlag = 0;
+  let shownBulb = -1;
   return {
     root,
     update(dt, k) {
       const awake = townOf(k).joined;
+      const flagN = clamp(Math.round(k.town?.flag ?? 0), 0, FLAG_COLOURS.length - 1);
+      if (flagN !== shownFlag) showFlag((shownFlag = flagN));
       pane.set(awake, k.night);
       if (awake) t += dt;
       flag.rotation.y = 0.22 * Math.sin(t * 2.6);
       tip.rotation.y = 0.5 * Math.sin(t * 2.6 - 1.2);
 
       // no word from the town (the kit sprite, the preview): the young hall, no joy yet
-      const level = k.town ? clamp(Math.round(k.town.level ?? 1), 1, 3) : 1;
+      const level = k.town ? clamp(Math.round(k.town.level ?? 1), 1, 4) : 1;
       if (level !== shownLevel) {
         shownLevel = level;
         turret.visible = level === 1;
         belfry.visible = level === 2;
-        tower.visible = level === 3;
+        tower.visible = level >= 3;
+        spire.visible = level === 3;
+        dome.visible = level === 4;
         bell.visible = level >= 2;
-        bell.position.set(0, level === 3 ? BELL_Y3 : BELL_Y2, CZ);
-        bell.scale.setScalar(level === 3 ? BELL_S3 : 1);
+        bell.position.set(0, level >= 3 ? BELL_Y3 : BELL_Y2, CZ);
+        bell.scale.setScalar(level >= 3 ? BELL_S3 : 1);
         flag.position.y = FLAG_YS[level - 1];
       }
+      // the festival's bulbs: one colour bright at a time, going round
+      const party = !!k.town?.feast;
+      if (party !== feast.visible) feast.visible = party;
+      if (party) {
+        const on = Math.floor(t * 3) % 3;
+        if (on !== shownBulb) {
+          shownBulb = on;
+          bulbMats.forEach((m, i) => setGlow(m, FEAST_COLOURS[i], i === on ? 1.8 : 0.2));
+        }
+      }
       if (level >= 2) bell.rotation.z = 0.2 * Math.sin(t * 2.1);
-      if (level === 3) {
+      if (level >= 3) {
         // the clock starts at ten past ten; the long hand goes round in two minutes
         minuteHand.rotation.z = -Math.PI * 2 * (10 / 60 + t / 120);
         hourHand.rotation.z = -Math.PI * 2 * (10 / 12 + 10 / 720 + t / 1440);
@@ -1227,7 +1334,7 @@ export function createCityRoad(skin: Skin): BuildingModel {
 export type { Town, Glass, Smoke };
 export {
   BLUE, BLUE_DARK, BLUE_LIGHT, GREEN, GREEN_LIGHT, GREEN_DARK, PINK, MUSTARD_DARK, TEAL_DARK, CORAL_LIGHT, WALL,
-  STONE, STONE_DARK, STONE_LIGHT, PLATE, WATER, WATER_LIGHT, GLOW, ROOM_DARK,
+  STONE, STONE_DARK, STONE_LIGHT, PLATE, WATER, WATER_LIGHT, GLOW, ROOM_DARK, FLAG_COLOURS,
   townOf, clamp, glass, glassPart, windowZ, windowX, doorZ, discZ, roofAlongZ, roofAlongX, gableZ, gableX,
   flowerBox, pottedBush, cobbles, chimneySmoke,
 };

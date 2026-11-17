@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_OPEN, freshCity, freshTown, type CityThing } from './city';
-import { DEEDS, deedOf, deedProgress, deedStuds, finishDeeds, startDeeds, topLevel, type DeedCounts } from './townDeeds';
+import { CITY_LINES, CITY_OPEN, freshCity, freshTown, type CityThing } from './city';
+import { DEEDS, DEED_ABOUT, deedCounts, deedLevelWords, deedOf, deedProgress, deedStuds, finishDeeds, startDeeds, topLevel, type DeedCounts, type DeedWorld } from './townDeeds';
 
-const counts = (over: Partial<DeedCounts> = {}): DeedCounts => ({ watered: 0, harvests: 0, cooked: 0, danced: 0, zombies: 0, ...over });
+const counts = (over: Partial<DeedCounts> = {}): DeedCounts => ({ watered: 0, harvests: 0, cooked: 0, danced: 0, zombies: 0, sirens: 0, spiders: 0, skeletons: 0, waves: 0, tales: 0, slept: 0, friends: 0, giants: 0, ...over });
 const cityAt = (level: number) => {
   const c = freshCity();
   c.towns.push({ ...freshTown(1), level });
@@ -107,7 +107,7 @@ describe('deeds: progress and studs', () => {
     for (const d of DEEDS) {
       let last = -1;
       for (let step = 0; step <= d.goal + 3; step++) {
-        const c = cityAt(3);
+        const c = cityAt(4);
         startDeeds(c, counts());
         const studs = deedStuds(c, d, counts({ [d.count]: step }));
         expect(studs).toBeGreaterThanOrEqual(0);
@@ -116,7 +116,7 @@ describe('deeds: progress and studs', () => {
         expect(studs).toBeGreaterThanOrEqual(last);
         last = studs;
       }
-      const c = cityAt(3);
+      const c = cityAt(4);
       startDeeds(c, counts());
       expect(deedStuds(c, d, counts())).toBe(0);
     }
@@ -167,5 +167,97 @@ describe('deeds: finishing', () => {
     startDeeds(c, counts({ watered: 3 }));
     finishDeeds(c, counts({ watered: 9 }));
     expect(c.counts).toEqual(before);
+  });
+});
+
+describe('deeds: the big town', () => {
+  it('nine more deeds, at levels 3 and 4', () => {
+    expect(DEEDS).toHaveLength(14);
+    expect(DEEDS.filter((d) => d.level === 3)).toHaveLength(5);
+    expect(DEEDS.filter((d) => d.level === 4)).toHaveLength(4);
+    expect(DEEDS.every((d) => d.level <= 4)).toBe(true);
+  });
+  it('every deed has its words for the parents and its line', () => {
+    for (const d of DEEDS) {
+      expect(DEED_ABOUT[d.kind], d.kind).toBeTruthy();
+      expect(CITY_LINES, d.kind).toContain(`deed_${d.kind}`);
+    }
+  });
+  it('a town of level 3 starts the deeds up to level 3, level 4 the rest', () => {
+    const c = cityAt(3);
+    expect(startDeeds(c, counts()).sort()).toEqual(DEEDS.filter((d) => d.level <= 3).map((d) => d.kind).sort());
+    c.towns[0].level = 4;
+    expect(startDeeds(c, counts()).sort()).toEqual(DEEDS.filter((d) => d.level === 4).map((d) => d.kind).sort());
+    expect(Object.keys(c.deeds)).toHaveLength(DEEDS.length);
+  });
+  it('two deeds share the tales counter and each counts from its own start', () => {
+    const post = deed('city_post');
+    const theatre = deed('city_theatre');
+    expect(post.count).toBe('tales');
+    expect(theatre.count).toBe('tales');
+    expect(post.goal).not.toBe(theatre.goal);
+    const c = cityAt(3);
+    startDeeds(c, counts({ tales: 5 }));
+    expect(c.deeds.city_post).toBe(5);
+    expect(c.deeds.city_theatre).toBeUndefined();
+    c.towns[0].level = 4;
+    startDeeds(c, counts({ tales: 6 }));
+    expect(c.deeds.city_theatre).toBe(6);
+    expect(deedProgress(c, post, counts({ tales: 6 }))).toBe(1);
+    expect(deedProgress(c, theatre, counts({ tales: 6 }))).toBe(0);
+    expect(deedProgress(c, theatre, counts({ tales: 6 + theatre.goal }))).toBe(theatre.goal);
+    expect(deedProgress(c, post, counts({ tales: 6 + theatre.goal }))).toBe(post.goal);
+    const done = finishDeeds(c, counts({ tales: 5 + post.goal }));
+    expect(done).toEqual(['city_post']);
+    expect(c.deeds.city_theatre).toBe(6);
+  });
+  it('the other counters open their own buildings', () => {
+    const c = cityAt(4);
+    startDeeds(c, counts());
+    expect(finishDeeds(c, counts({ sirens: 8 }))).toEqual(['city_power']);
+    expect(finishDeeds(c, counts({ sirens: 8, slept: 3, giants: 1 })).sort()).toEqual(['city_monument', 'city_school']);
+    expect(finishDeeds(c, counts({ waves: 2, spiders: 10, friends: 1, skeletons: 8 })).sort()).toEqual(['city_barracks', 'city_fire', 'city_hospital', 'city_station']);
+  });
+  it('level words for the parents', () => {
+    expect(deedLevelWords(deed('city_tower'))).toBe('');
+    expect(deedLevelWords(deed('city_fountain'))).toBe(' другого рівня');
+    expect(deedLevelWords(deed('city_post'))).toBe(' третього рівня');
+    expect(deedLevelWords(deed('city_school'))).toBe(' четвертого рівня');
+    expect(deedLevelWords({ ...deed('city_school'), level: 9 })).toBe('');
+  });
+
+  describe('deedCounts', () => {
+    const world = (over: Partial<DeedWorld> = {}): DeedWorld => ({
+      city: freshCity(), stats: { danced: 0, slept: 0 }, defeated: {}, tales: { done: [] }, villages: {}, boss: { levels: {} }, ...over,
+    });
+    it('an empty save counts zero everywhere', () => {
+      expect(deedCounts(world())).toEqual({ watered: 0, harvests: 0, cooked: 0, waves: 0, danced: 0, zombies: 0, sirens: 0, spiders: 0, skeletons: 0, tales: 0, slept: 0, friends: 0, giants: 0 });
+    });
+    it('reads each counter from where the game keeps it', () => {
+      const city = freshCity();
+      city.counts = { watered: 1, harvests: 2, cooked: 3, waves: 4 };
+      const c = deedCounts(world({
+        city,
+        stats: { danced: 61, slept: 5 },
+        defeated: { zombie: 7, sirenhead: 8, spider: 9, skeleton: 10, other: 99 },
+        tales: { done: ['a', 'b', 'c'] },
+      }));
+      expect(c).toEqual({ watered: 1, harvests: 2, cooked: 3, waves: 4, danced: 61, zombies: 7, sirens: 8, spiders: 9, skeletons: 10, tales: 3, slept: 5, friends: 0, giants: 0 });
+    });
+    it('a village is a friend after three tasks', () => {
+      const c = deedCounts(world({ villages: { elves: { done: [1, 2, 3] }, gnomes: { done: [1, 2] }, robots: { done: [] }, aliens: { done: [1, 2, 3, 4] } } }));
+      expect(c.friends).toBe(2);
+    });
+    it('giants: a level is one more than the wins', () => {
+      expect(deedCounts(world({ boss: { levels: { eater: 1 } } })).giants).toBe(0);
+      expect(deedCounts(world({ boss: { levels: { eater: 2, lake: 3 } } })).giants).toBe(3);
+      expect(deedCounts(world({ boss: { levels: { eater: 0 } } })).giants).toBe(0);
+    });
+    it('the counters feed the deeds', () => {
+      const c = cityAt(4);
+      startDeeds(c, deedCounts(world()));
+      const now = deedCounts(world({ defeated: { sirenhead: 8 }, boss: { levels: { eater: 2 } } }));
+      expect(finishDeeds(c, now).sort()).toEqual(['city_monument', 'city_power']);
+    });
   });
 });

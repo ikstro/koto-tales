@@ -343,6 +343,8 @@ export type SfxName =
   | 'news'
   /** «Ві-і-і»: a hero whizzing down the playroom's slide (systems/playroom.ts). */
   | 'whee'
+  /** «Ту-ту»: the toy train's whistle as it leaves the station (systems/city.ts). */
+  | 'toot'
   /** «Ні-ні»: a living chess piece shaking its head at a cell it cannot go to (systems/boardPlay.ts). */
   | 'nope'
   /** «Хі-хі»: a black pawn giggling as it is taken and hops off the board. */

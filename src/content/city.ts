@@ -11,7 +11,11 @@ import { ITEMS, type ItemId } from './items';
 import { OWN_DISHES, PRODUCTS, RECIPES, RECIPE_ORDER, canCook, surpriseOf, type RecipeCard } from './recipes';
 import { tileCentre, tileKey, validTile } from './townRoads';
 
-export const CITY_KINDS = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_tower', 'city_road', 'city_shop', 'city_bakery', 'city_farm', 'city_fountain', 'city_guard'] as const;
+export const CITY_KINDS = [
+  'city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_tower', 'city_road', 'city_shop', 'city_bakery', 'city_farm', 'city_fountain', 'city_guard',
+  // the big town (step 4)
+  'city_power', 'city_barracks', 'city_post', 'city_hospital', 'city_station', 'city_school', 'city_fire', 'city_theatre', 'city_monument', 'city_bench', 'city_flag',
+] as const;
 export type CityKind = (typeof CITY_KINDS)[number];
 export const isCity = (id: string): id is CityKind => (CITY_KINDS as readonly string[]).includes(id);
 /** The road is ground cover, not a building: it has no instance of its own. */
@@ -23,11 +27,14 @@ export type Stock = Partial<Record<ItemId, number>>;
 export const CITY = {
   /** A town's ground: this far around its hall. */
   radius: 48,
+  /** How many towns there may be, and how far apart their halls stand (their grounds never meet). */
+  towns: 3,
+  apart: 96,
   /** Road tiles a town may have. */
   roads: 300,
   /** Houses and townsfolk a town may have, and how many walk about at once (the rest are at home). */
   houses: 4,
-  residents: 14,
+  residents: 20,
   walkers: 8,
   /** Different looks of a townsperson (assets/parts/townsfolk.ts). */
   looks: 12,
@@ -56,13 +63,26 @@ export const CITY = {
   snackPrice: 1,
   /** Coins a guard's win puts into the tower's box. */
   guardCoins: 2,
+  /** The barracks: its soldiers (one more at its first level), and seconds between a soldier's blows (faster at its second). */
+  soldiers: 3,
+  soldierEvery: 1,
+  soldierFast: 0.7,
+  /** Coins more for a granted wish in a town whose school works. */
+  schoolCoins: 3,
+  /** Seconds of the theatre's show, and of the town's festival. */
+  show: 12,
+  festival: 25,
 } as const;
 
-/** A town's levels (DESIGN.md «Town»): how many people it holds; from level 2 a house takes newcomers only with water. */
-export const LEVELS: readonly { residents: number; water: boolean }[] = [
-  { residents: 4, water: false },
-  { residents: 8, water: true },
-  { residents: 14, water: true },
+/**
+ * A town's levels (DESIGN.md «Town»): how many people it holds, and what a house needs to take
+ * someone new — water from level 2, light from level 3, fun from level 4.
+ */
+export const LEVELS: readonly { residents: number; water: boolean; light: boolean; fun: boolean }[] = [
+  { residents: 4, water: false, light: false, fun: false },
+  { residents: 8, water: true, light: false, fun: false },
+  { residents: 14, water: true, light: true, fun: false },
+  { residents: 20, water: true, light: true, fun: true },
 ];
 export const levelOf = (t: Pick<Town, 'level'>) => LEVELS[Math.min(LEVELS.length, Math.max(1, t.level)) - 1];
 
@@ -81,20 +101,37 @@ export const CITY_LINES = [
   'deed_city_tower', 'deed_city_bakery', 'deed_city_farm', 'deed_city_fountain', 'deed_city_guard', 'deed_done',
   'town_need_worker', 'town_need_water', 'town_alarm', 'town_shop', 'town_shop_empty', 'town_keeper', 'town_baker', 'town_farmer', 'town_guard',
   'town_bakery_gift', 'town_farm_gift', 'town_guard_box', 'town_fountain', 'town_fountain_dry', 'new_city3',
+  // step 3: several towns
+  'town_new_hall', 'city_hall_close', 'new_city4',
+  // step 4: the big town
+  'first_city_power', 'first_city_barracks', 'first_city_post', 'first_city_hospital', 'first_city_station', 'first_city_school', 'first_city_fire',
+  'first_city_theatre', 'first_city_monument', 'first_city_bench', 'first_city_flag', 'deed_city_power', 'deed_city_barracks', 'deed_city_post',
+  'deed_city_hospital', 'deed_city_station', 'deed_city_school', 'deed_city_fire', 'deed_city_theatre', 'deed_city_monument', 'town_level_4',
+  'town_need_light', 'town_need_fun', 'town_light_on', 'town_power_on', 'town_power_off', 'town_festival', 'town_postman',
+  'town_post_mail', 'town_doctor', 'town_teacher', 'town_fireman', 'town_actor', 'town_show', 'town_soldier',
+  'town_soldier_back', 'town_barracks_box', 'town_train', 'town_train_none', 'town_monument', 'album_town', 'new_city5',
 ] as const;
 
 /** Coins for one more of a building at the hall (the road is free and never runs out). */
 export const CITY_PRICES: Record<CityKind, number> = {
   city_hall: 0, city_house: 48, city_restaurant: 40, city_well: 24, city_tower: 24, city_road: 0,
   city_shop: 30, city_bakery: 45, city_farm: 45, city_fountain: 36, city_guard: 50,
+  city_power: 60, city_barracks: 70, city_post: 50, city_hospital: 60, city_station: 80, city_school: 55, city_fire: 55, city_theatre: 70, city_monument: 100,
+  city_bench: 8, city_flag: 10,
 };
 /** How many of each the child may own. */
-export const CITY_MOST: Partial<Record<CityKind, number>> = { city_house: CITY.houses, city_restaurant: 2, city_well: 2, city_tower: 2, city_shop: 1, city_bakery: 1, city_farm: 1, city_fountain: 1, city_guard: 2 };
+export const CITY_MOST: Partial<Record<CityKind, number>> = { city_house: CITY.houses, city_restaurant: 2, city_well: 2, city_tower: 2, city_shop: 1, city_bakery: 1, city_farm: 1, city_fountain: 1, city_guard: 2, city_bench: 6, city_flag: 6 };
 /** Kinds the hall sells from the first day; the others are opened by deeds (content/townDeeds.ts). */
-export const CITY_OPEN: readonly CityThing[] = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_shop'];
+export const CITY_OPEN: readonly CityThing[] = ['city_hall', 'city_house', 'city_restaurant', 'city_well', 'city_shop', 'city_bench', 'city_flag'];
 /** Who works where: a place of work is open only while one of the townsfolk works in it. */
-export type Job = 'cook' | 'keeper' | 'baker' | 'farmer' | 'guard';
-export const JOBS: Partial<Record<CityThing, Job>> = { city_restaurant: 'cook', city_shop: 'keeper', city_bakery: 'baker', city_farm: 'farmer', city_guard: 'guard' };
+export type Job = 'cook' | 'keeper' | 'baker' | 'farmer' | 'guard' | 'postman' | 'doctor' | 'teacher' | 'fireman' | 'actor';
+export const JOBS: Partial<Record<CityThing, Job>> = {
+  city_restaurant: 'cook', city_shop: 'keeper', city_bakery: 'baker', city_farm: 'farmer', city_guard: 'guard',
+  city_post: 'postman', city_hospital: 'doctor', city_school: 'teacher', city_fire: 'fireman', city_theatre: 'actor',
+};
+/** Small things for coins that need no road and no worker: they only make the town prettier. */
+export const DECOR: readonly CityThing[] = ['city_bench', 'city_flag', 'city_monument'];
+export const isDecor = (kind: string): boolean => (DECOR as readonly string[]).includes(kind);
 /** What the shop pays for things found in the world. */
 export const SELL_PRICES: Partial<Record<ItemId, number>> = {
   flower_yellow: 1, flower_blue: 1, mushroom_red: 1, feather: 2,
@@ -185,18 +222,20 @@ export interface CitySave {
   earned: number;
   spent: number;
   towns: Town[];
+  /** Halls given so far: the first set's, then one for a town of level 2 and one for a town of level 3. */
+  halls: number;
   /** Kinds of buildings the hall sells. */
   open: CityThing[];
   /** Deeds under way: the counter's value when the deed appeared. */
   deeds: Partial<Record<CityThing, number>>;
-  /** Counted for deeds from the day the town began. */
-  counts: { watered: number; harvests: number; cooked: number };
+  /** Counted for deeds from the day the town began (`waves`: defences of a town beaten off). */
+  counts: { watered: number; harvests: number; cooked: number; waves: number };
 }
 
-export const freshCity = (): CitySave => ({ unlocked: false, next: 1, objects: {}, packed: [], earned: 0, spent: 0, towns: [], open: [...CITY_OPEN], deeds: {}, counts: { watered: 0, harvests: 0, cooked: 0 } });
+export const freshCity = (): CitySave => ({ unlocked: false, next: 1, objects: {}, packed: [], earned: 0, spent: 0, towns: [], halls: 0, open: [...CITY_OPEN], deeds: {}, counts: { watered: 0, harvests: 0, cooked: 0, waves: 0 } });
 export const freshTown = (id: number): Town => ({ id, hall: null, x: 0, z: 0, level: 1, joy: 0, roads: [], residents: [], nextResident: 1, wishes: [], wished: 0, wishIn: 30 });
 const WISH_KINDS: readonly WishKind[] = ['bring', 'place', 'defeat', 'defend', 'music'];
-const holdsCoins = (kind: CityThing): boolean => kind === 'city_restaurant' || kind === 'city_bakery' || kind === 'city_guard';
+const holdsCoins = (kind: CityThing): boolean => kind === 'city_restaurant' || kind === 'city_bakery' || kind === 'city_guard' || kind === 'city_barracks';
 
 const amount = (v: unknown, max = 1000000): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0);
 const real = (v: unknown, max: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0);
@@ -226,7 +265,7 @@ export function normalCity(raw: unknown): CitySave {
   s.spent = amount(r.spent);
   s.open = [...new Set([...CITY_OPEN, ...(Array.isArray(r.open) ? r.open : []).filter(isThing)])];
   for (const [kind, start] of Object.entries(r.deeds ?? {})) if (isThing(kind) && !s.open.includes(kind)) s.deeds[kind] = amount(start);
-  s.counts = { watered: amount(r.counts?.watered), harvests: amount(r.counts?.harvests), cooked: amount(r.counts?.cooked) };
+  s.counts = { watered: amount(r.counts?.watered), harvests: amount(r.counts?.harvests), cooked: amount(r.counts?.cooked), waves: amount(r.counts?.waves) };
   for (const t of (Array.isArray(r.towns) ? r.towns : []).slice(0, 3)) {
     if (!t || typeof t !== 'object') continue;
     const town = freshTown(s.towns.length + 1);
@@ -262,6 +301,8 @@ export function normalCity(raw: unknown): CitySave {
     town.wishIn = real(t.wishIn, 600);
     s.towns.push(town);
   }
+  // a save from before several towns has been given one hall
+  s.halls = s.unlocked ? Math.max(1, Math.min(CITY.towns, amount(r.halls))) : 0;
   return s;
 }
 
@@ -294,9 +335,10 @@ export function townAt(s: CitySave, x: number, z: number, extra = 0): Town | nul
 
 /** The hall is put up: the town is where it stands now (a first hall begins the town). Roads left outside its ground are let go. */
 export function claimHall(s: CitySave, uid: string, x: number, z: number): Town {
-  let town = s.towns.find((t) => t.hall === uid) ?? s.towns[0];
+  // a hall put up again is its own town, moved; a new hall begins a new town
+  let town = s.towns.find((t) => t.hall === uid) ?? s.towns.find((t) => t.hall === null);
   if (!town) {
-    town = freshTown(1);
+    town = freshTown(s.towns.reduce((n, t) => Math.max(n, t.id), 0) + 1);
     s.towns.push(town);
   }
   town.hall = uid;
@@ -307,6 +349,44 @@ export function claimHall(s: CitySave, uid: string, x: number, z: number): Town 
     return Math.hypot(cx - x, cz - z) <= CITY.radius;
   });
   return town;
+}
+
+/** A hall may stand here: no other town's hall is nearer than `CITY.apart` (`uid`: the hall being put up again, if it has stood before). */
+export const hallFits = (s: CitySave, uid: string | null, x: number, z: number): boolean =>
+  s.towns.every((t) => t.hall === null || t.hall === uid || Math.hypot(t.x - x, t.z - z) >= CITY.apart);
+
+/** Halls the child may have been given: one; a second once a town is of level 2; a third once a town is of level 3. */
+export const hallsAllowed = (s: CitySave): number =>
+  s.unlocked ? Math.min(CITY.towns, 1 + (s.towns.some((t) => t.level >= 2) ? 1 : 0) + (s.towns.some((t) => t.level >= 3) ? 1 : 0)) : 0;
+
+/** One more hall is due: it is counted as given, and the caller puts it into the box. */
+export function grantHall(s: CitySave): boolean {
+  if (s.halls >= hallsAllowed(s)) return false;
+  s.halls++;
+  return true;
+}
+
+/** The colour a town flies, 0 … 2 (its hall's pennant and its mark on the map). */
+export const flagOf = (t: Pick<Town, 'id'>): number => (((t.id - 1) % CITY.towns) + CITY.towns) % CITY.towns;
+
+/**
+ * A house packed away and put up in another town takes its people along: those of other towns whose
+ * home now stands here (`houses`) join this town, without their job, meal or wish. How many moved.
+ */
+export function moveIn(s: CitySave, t: Town, houses: readonly string[]): number {
+  let moved = 0;
+  for (const other of s.towns) {
+    if (other === t) continue;
+    const going = other.residents.filter((r) => houses.includes(r.home));
+    if (!going.length) continue;
+    other.residents = other.residents.filter((r) => !going.includes(r));
+    other.wishes = other.wishes.filter((w) => other.residents.some((r) => r.id === w.who));
+    for (const r of going) {
+      t.residents.push({ ...r, id: t.residents.reduce((n, x) => Math.max(n, x.id), 0) + 1, job: null, meal: null });
+      moved++;
+    }
+  }
+  return moved;
 }
 
 export const stockCount = (stock: Stock): number => Object.values(stock).reduce((a, b) => a + (b ?? 0), 0);
@@ -334,7 +414,8 @@ export function buyProduct(w: Wallet, id: ItemId): boolean {
   return true;
 }
 
-export const canUpgrade = (o: CityObject): boolean => o.level < UPGRADES.length && (o.kind === 'city_house' || o.kind === 'city_restaurant' || o.kind === 'city_tower');
+export const canUpgrade = (o: CityObject): boolean =>
+  o.level < UPGRADES.length && (o.kind === 'city_house' || o.kind === 'city_restaurant' || o.kind === 'city_tower' || o.kind === 'city_barracks');
 export const upgradePrice = (o: CityObject): number => UPGRADES[o.level] ?? 0;
 export function upgrade(w: Wallet, o: CityObject): boolean {
   if (!canUpgrade(o) || !spend(w, upgradePrice(o))) return false;
@@ -434,11 +515,23 @@ export function collectJar(w: Wallet, o: CityObject): number {
   return n;
 }
 
-/** Whether a house on the road takes one more: a free place, room in the town, and water from the town's second level on. */
-export function takesNewcomer(t: Town, home: CityObject, water: boolean): boolean {
+/**
+ * Whether a house on the road takes one more: a free place, room in the town, and what the town's
+ * level asks for — water from the second level on, light from the third, fun from the fourth.
+ */
+export function takesNewcomer(t: Town, home: CityObject, water: boolean, light = true, fun = true): boolean {
   if (home.kind !== 'city_house' || t.residents.length >= Math.min(CITY.residents, levelOf(t).residents)) return false;
-  if (levelOf(t).water && !water) return false;
+  const level = levelOf(t);
+  if ((level.water && !water) || (level.light && !light) || (level.fun && !fun)) return false;
   return t.residents.filter((r) => r.home === home.uid).length < places(home, water);
+}
+
+/** What a house of this town is short of, the first thing first (null: nothing). */
+export function houseNeed(t: Town, water: boolean, light: boolean, fun: boolean): 'water' | 'light' | 'fun' | null {
+  const level = levelOf(t);
+  if (level.water && !water) return 'water';
+  if (level.light && !light) return 'light';
+  return level.fun && !fun ? 'fun' : null;
 }
 
 /** A newcomer for a house with a free place. */
@@ -453,7 +546,7 @@ export function arrive(t: Town, home: CityObject, free: boolean): Resident | nul
 
 // ─── work ───────────────────────────────────────────────────────────────────
 
-const JOB_ORDER: readonly CityThing[] = ['city_restaurant', 'city_shop', 'city_bakery', 'city_farm', 'city_guard'];
+const JOB_ORDER: readonly CityThing[] = ['city_restaurant', 'city_shop', 'city_bakery', 'city_farm', 'city_guard', 'city_hospital', 'city_post', 'city_fire', 'city_school', 'city_theatre'];
 
 /**
  * Who works where. `places` are the places of work that stand by the road; `free(r)` says whether a
@@ -541,6 +634,34 @@ export function guardWin(o: CityObject): number {
   const n = Math.min(CITY.guardCoins, CITY.jar - o.jar);
   o.jar += n;
   return n;
+}
+
+// ─── the big town: soldiers, the theatre, the train ────────────────────────
+
+/** How many soldiers a barracks keeps, and how often each strikes. */
+export const soldiersOf = (o: Pick<CityObject, 'level'>): number => CITY.soldiers + (o.level >= 1 ? 1 : 0);
+export const soldierEvery = (o: Pick<CityObject, 'level'>): number => (o.level >= 2 ? CITY.soldierFast : CITY.soldierEvery);
+
+/** A soldier's win in the town: coins into the barracks' box (never a deed or a wish). */
+export function soldierWin(o: CityObject): number {
+  if (o.kind !== 'city_barracks') return 0;
+  const n = Math.min(CITY.guardCoins, CITY.jar - o.jar);
+  o.jar += n;
+  return n;
+}
+
+/** The theatre's evening show cheers the town once a day. */
+export function showCheers(o: CityObject, day: number): boolean {
+  if (o.kind !== 'city_theatre' || o.day > day) return false;
+  o.day = day + 1;
+  return true;
+}
+
+/** Where the train goes from a town: the next town in turn whose hall stands (null: there is no other). */
+export function trainTo(s: CitySave, from: Town, stands: (t: Town) => boolean): Town | null {
+  const list = s.towns.filter((t) => t === from || (t.hall !== null && stands(t)));
+  const i = list.indexOf(from);
+  return list.length > 1 ? list[(i + 1) % list.length] : null;
 }
 
 // ─── the town of saves before v31 ───────────────────────────────────────────

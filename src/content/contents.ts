@@ -1,5 +1,5 @@
-import { isCity } from './city';
-import { DEED_ABOUT, deedOf, deedProgress } from './townDeeds';
+import { CITY, flagOf, isCity, levelOf, LEVELS } from './city';
+import { DEED_ABOUT, deedCounts, deedLevelWords, deedOf, deedProgress } from './townDeeds';
 import type { Biome } from '../contracts';
 import type { BossKind } from '../systems/bossLogic';
 import type { SaveData } from '../systems/save';
@@ -25,7 +25,7 @@ import { latestReleases } from './whatsNew';
  * a new card shows up here by itself. Ukrainian text (its `about` lines live on the cards).
  */
 
-export type SectionId = 'new' | 'next' | 'babusia' | 'kit' | 'buildings' | 'villages' | 'castles' | 'chess' | 'tales' | 'recipes' | 'items' | 'monsters' | 'world' | 'treasures' | 'friends' | 'voices';
+export type SectionId = 'new' | 'next' | 'babusia' | 'kit' | 'buildings' | 'towns' | 'villages' | 'castles' | 'chess' | 'tales' | 'recipes' | 'items' | 'monsters' | 'world' | 'treasures' | 'friends' | 'voices';
 
 /**
  * Who made the voices (the owner's call, 2026-11-10). The Apache-2.0 studio recordings require their authors
@@ -276,9 +276,9 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     if (cr) return { state: 'later', status: `Як отримати: у скрині на вершині замку «${CASTLE_CARDS[cr].name}»` };
     const deed = deedOf(id);
     if (deed && !save.city.open.includes(deed.kind)) {
-      const counts = { ...save.city.counts, danced: save.stats.danced, zombies: save.defeated.zombie ?? 0 };
+      const counts = deedCounts(save);
       if (save.city.deeds[deed.kind] !== undefined) return { state: 'now', status: `Зараз: подвиг — ${DEED_ABOUT[id]} · ${deedProgress(save.city, deed, counts)} з ${deed.goal}` };
-      return { state: 'later', status: `Як отримати: подвиг у місті${deed.level > 1 ? ' другого рівня' : ''} — ${DEED_ABOUT[id]}; далі купують у ратуші` };
+      return { state: 'later', status: `Як отримати: подвиг у місті${deedLevelWords(deed)} — ${DEED_ABOUT[id]}; далі купують у ратуші` };
     }
     if (isCity(id)) return { state: 'later', status: 'Як отримати: перший набір міста приходить після казки про рибок і відкриття вітряка; ще будівлі купують у ратуші; дорога безкоштовна' };
     if (id === CHESS_PRIZE) return { state: 'later', status: 'Як отримати: у скрині на вершині вежі шахового королівства, після семи уроків короля' };
@@ -290,6 +290,35 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     const level = save.upgrades[id] ?? 0;
     const mine = c.count === null ? { state: 'have' as const, status: 'Є завжди, не закінчується' } : owned(id) > 0 ? { state: 'have' as const, status: `Є ×${owned(id)}${level ? ` · рівень ${level}` : ''}` } : howBuilding(id);
     return { key: `b-${id}`, pic: { sprite: c.sprite }, title: c.name, about: c.about, ...mine, line: c.firstLine ?? c.rewardLine ?? (id === 'lantern' ? 'guide_boss' : undefined), level: level || undefined };
+  });
+
+  // ─── towns ───
+  const FLAGS = ['кораловим', 'синім', 'зеленим'];
+  const NEEDS = ['їжа', 'їжа і вода', 'їжа, вода і світло', 'їжа, вода, світло і розваги'];
+  const towns: Row[] = FLAGS.map((flag, i) => {
+    const t = save.city.towns.find((x) => flagOf(x) === i);
+    let state: RowState = 'later';
+    let status =
+      i === 0
+        ? 'Як отримати: перший набір міста приходить після казки про рибок і відкриття вітряка'
+        : `Як отримати: ${i === 1 ? 'друга' : 'третя'} ратуша приходить, коли одне з міст стає рівня ${i + 1}`;
+    if (t) {
+      state = 'have';
+      const top = t.level >= LEVELS.length;
+      status = `Рівень ${t.level} з ${LEVELS.length} · мешканців ${t.residents.length} з ${levelOf(t).residents} · радість ${t.joy} з ${CITY.joy}${top ? ' · повне кільце — свято міста' : ''}${t.hall && save.city.packed.includes(t.hall) ? ' · місто спить: ратуша у скриньці' : ''}`;
+    } else if (save.city.halls > i) {
+      state = 'now';
+      status = i === 0 ? 'Ратуша вже у скриньці: постав її, де хочеш' : 'Ратуша вже у скриньці: постав її далеко від інших міст';
+    }
+    return {
+      key: `town-${i}`,
+      pic: { sprite: `map-town-${i}` },
+      title: `Місто з ${flag} прапорцем`,
+      about: `Власне місто дитини. Здійснені бажання мешканців запалюють кільце радості на ратуші; повне кільце піднімає місто на рівень. ${t ? `Зараз мешканцям потрібні: ${NEEDS[Math.min(NEEDS.length, Math.max(1, t.level)) - 1]}.` : 'Що вищий рівень, то більше мешканців і більше їм треба: вода, світло, розваги.'}`,
+      state,
+      status,
+      line: 'album_town',
+    };
   });
 
   // ─── villages and castles ───
@@ -607,6 +636,7 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
     { id: 'babusia', title: 'Бабуся', icon: 'map-babusia', rows: babusia },
     { id: 'kit', title: 'Скринька', icon: 'kit', rows: kit },
     { id: 'buildings', title: 'Будівлі', icon: 'b-windmill', rows: buildings },
+    { id: 'towns', title: 'Міста', icon: 'map-town-0', rows: towns },
     { id: 'villages', title: 'Села', icon: 'folk-elves', rows: villages },
     { id: 'castles', title: 'Замки', icon: 'castle-elves', rows: castles },
     { id: 'chess', title: 'Шахове королівство', icon: 'castle-chess', rows: chess },

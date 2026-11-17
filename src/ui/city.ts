@@ -131,7 +131,9 @@ export class TownPlate {
       breaks.push(lines.length);
       for (let i = 0; i < r.length; i += max) lines.push(r.slice(i, i + max));
     }
-    const cols = Math.max(3, ...lines.map((l) => l.length));
+    // the head must fit: the hall, the tabs, the coins and the cross
+    const tabs = v.tabs?.length ?? 0;
+    const cols = Math.max(3, Math.ceil((210 + Math.max(0, tabs - 1) * 112 + 60 + (v.coins !== undefined ? 300 : 130) - PAD * 2) / CELL), ...lines.map((l) => l.length));
     const priced = lines.map((l) => l.some((t) => t.price !== undefined));
     const lineH = (i: number) => CELL + (priced[i] ? 34 : 0);
     const pw = PAD * 2 + cols * CELL;

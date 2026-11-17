@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { createCityHall, createCityHouse, createCityRestaurant, createCityWell, createCityTower, createCityRoad } from './city';
 import { createCityBakery, createCityFarm, createCityFountain, createCityGuard, createCityShop } from './cityWork';
+import { createCityBarracks, createCityHospital, createCityPost, createCityPower } from './cityBig1';
+import { createCityFire, createCitySchool, createCityStation, createCityTheatre } from './cityBig2';
+import { createCityBench, createCityFlag, createCityMonument } from './cityBig3';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Skin } from '../contracts';
 import type { BuildingId } from '../content/buildings';
@@ -129,9 +132,16 @@ export interface BuildingTick {
    * `cooking` — the cook is at the stove now.
    * `staffed` — someone works here (a restaurant, shop, bakery, farm, guard tower): the place is open;
    * `gift` — something waits for the party (the bakery's pie, the farm's basket, coins in the guard's box);
-   * `level` — the town's level, 1…3 (the hall grows with it); `joy` — lit studs of the hall's joy ring, 0…8.
+   * `level` — the town's level, 1…4 (the hall grows with it); `joy` — lit studs of the hall's joy ring, 0…8.
+   * `flag` — which of the three town colours the hall (and the town's flag) flies: 0 coral, 1 blue, 2 green.
+   * `light` — the town's road is lit (a substation with power stands by it): windows and signs glow at night;
+   * `show` — the theatre's show is on (the curtain is open, the stage lit); `away` — the station's train has
+   * left with the party; `feast` — the town's festival is on (bunting, lights; the hall and the monument).
    */
-  town?: { joined: boolean; water: boolean; lit: number; dishes: number; jar: number; cooking: boolean; staffed?: boolean; gift?: boolean; level?: number; joy?: number };
+  town?: {
+    joined: boolean; water: boolean; lit: number; dishes: number; jar: number; cooking: boolean; staffed?: boolean; gift?: boolean; level?: number; joy?: number; flag?: number;
+    light?: boolean; show?: boolean; away?: boolean; feast?: boolean;
+  };
   /** Seconds since it last acted (a drum hit, a bass blow, a shot, a bubble, a washed monster, a firework, a tap). */
   pulse?: number;
   /** Which drum was hit last: 0 the big drum, 1 the snare, 2 the cymbal. */
@@ -259,6 +269,17 @@ export const BUILDING_MODELS: Record<BuildingId, (skin: Skin) => BuildingModel> 
   city_farm: createCityFarm,
   city_fountain: createCityFountain,
   city_guard: createCityGuard,
+  city_power: createCityPower,
+  city_barracks: createCityBarracks,
+  city_post: createCityPost,
+  city_hospital: createCityHospital,
+  city_station: createCityStation,
+  city_school: createCitySchool,
+  city_fire: createCityFire,
+  city_theatre: createCityTheatre,
+  city_monument: createCityMonument,
+  city_bench: createCityBench,
+  city_flag: createCityFlag,
 
 };
 

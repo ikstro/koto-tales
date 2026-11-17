@@ -30,6 +30,8 @@ let model: PostboxModel | null = null;
 const at = new THREE.Vector3();
 const slot = new THREE.Vector3();
 const top = new THREE.Vector3();
+const homeSlot = slot;
+const homeTop = top;
 /** Seconds each letter has waited this session (a load starts it again). */
 const waited = new WeakMap<PostThing, number>();
 let near = false;
@@ -77,20 +79,31 @@ function route(ctx: Ctx, t: TaleCard): boolean {
   return sendLetter(ctx, t.id, { to: slot.clone(), drop: () => postLetter(ctx, t.id, true) });
 }
 
-function confetti(ctx: Ctx): void {
-  const p = top.clone().setY(top.y + 0.6);
+function confetti(ctx: Ctx, where: THREE.Vector3 = top, foot: THREE.Vector3 = at): void {
+  const p = where.clone().setY(where.y + 0.6);
   for (const c of CONFETTI) ctx.effects.poof(p, c, 8);
-  ctx.effects.ring(at, 0xffd23a, 1.2);
+  ctx.effects.ring(foot, 0xffd23a, 1.2);
 }
 
-/** Opens the oldest thing that can be opened; false: nothing waits. */
-function openOne(ctx: Ctx): boolean {
+/** Something waits that can be opened now (the town's post office shows it too). */
+export const mailWaiting = (ctx: Ctx): boolean => nextToOpen(post(ctx).box, letterOk(ctx)) >= 0;
+
+/** The town's post office hands over the oldest thing, out of its own letter box at `where`; false: nothing waits. */
+export function openMailAt(ctx: Ctx, where: THREE.Vector3): boolean {
+  return openOne(ctx, where);
+}
+
+/** Opens the oldest thing that can be opened; false: nothing waits. `where`: another letter box than the one at home. */
+function openOne(ctx: Ctx, where?: THREE.Vector3): boolean {
   const box = post(ctx).box;
   const i = nextToOpen(box, letterOk(ctx));
   if (i < 0 || !model) return false;
   const [thing] = box.splice(i, 1);
   const o = openThing(thing);
-  model.open(o.kind === 'parcel' || o.kind === 'gift');
+  const slot = where ?? homeSlot;
+  const top = where ?? homeTop;
+  const foot = where ?? at;
+  if (!where) model.open(o.kind === 'parcel' || o.kind === 'gift');
   sfx.play('click');
   switch (o.kind) {
     case 'letter':
@@ -98,7 +111,7 @@ function openOne(ctx: Ctx): boolean {
       if (!sendLetter(ctx, o.tale, { from: slot.clone(), quick: true })) box.splice(i, 0, thing);
       break;
     case 'parcel':
-      confetti(ctx);
+      confetti(ctx, top, foot);
       sfx.play('sticker', { pitch: 1.15 });
       grantReward(ctx, o.reward);
       if (o.reward.coins) ctx.effects.coinBurst(top.clone().setY(top.y + 0.8), Math.min(12, o.reward.coins));
@@ -107,7 +120,7 @@ function openOne(ctx: Ctx): boolean {
       voice.say(o.reward.line, { priority: 7, interrupt: true });
       break;
     case 'gift':
-      confetti(ctx);
+      confetti(ctx, top, foot);
       sfx.play('sticker', { pitch: 1.25 });
       if (o.coins) giveCoins(ctx, o.coins, top);
       if (o.item) {

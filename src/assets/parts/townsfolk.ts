@@ -9,7 +9,13 @@
  * a blue jacket; the baker in a white kerchief with coral dots and a cream apron, rosy-cheeked; the farmer in a wide
  * straw hat, a green shirt with rolled sleeves, brown dungarees and boots; the shopkeeper in a teal
  * visor and a mustard apron, her ponytail swinging; the guard in a round mustard toy helmet with a
- * coral crest, a teal tunic with a cream sash, a belt and a moustache. Every
+ * coral crest, a teal tunic with a cream sash, a belt and a moustache; the postman in a blue peaked cap
+ * and jacket, a big mustard letter bag at the hip; the doctor in a white cap with a coral heart, glasses
+ * and a long white coat open over teal, a stethoscope round her neck; the teacher in glasses and a
+ * mustard cardigan, a coral book at her side; the fireman in a coral fire helmet with a neck flap, a
+ * charcoal jacket with mustard bands and tall boots; the actor, a toy troubadour, in a wide green hat with
+ * a cream feather, a white ruff and a pink jacket; the soldier in a tall navy hat with a plume, a coral
+ * tunic with a cream sash, a wooden toy sword and a round wooden shield. Every
  * figure is six meshes: the head (face, hair and hat all on its face atlas), the body, two arms
  * and two legs, so eight can walk about at once.
  */
@@ -17,7 +23,7 @@ import * as THREE from 'three';
 import type { Rig, Skin } from '../../contracts';
 import { faceAtlas, type FaceSpec } from '../faces';
 import { bipedFrame } from './frames';
-import { Kit, type PartBuilder } from './kit';
+import { Kit, type Paint, type PartBuilder, type V3 } from './kit';
 
 export interface TownLook {
   figure: 'man' | 'woman';
@@ -37,11 +43,38 @@ export interface TownLook {
   straps?: boolean;
   /**
    * `cook` a tall puffy cook's hat; `straw` a wide straw hat; `kerchief` a low white cloth cap knotted
-   * at the back; `visor` a band round the head with a peak; `helmet` a round toy helmet with a crest.
+   * at the back; `visor` a band round the head with a peak; `helmet` a round toy helmet with a crest;
+   * `doctor` a low white cap with a heart on top and in front; `fire` a fire helmet with a comb, a brim
+   * and a neck flap; `feather` a wide floppy hat with a feather; `shako` a tall toy soldier's hat with a plume.
    */
-  hat?: 'cook' | 'straw' | 'kerchief' | 'visor' | 'helmet' | 'none';
-  /** The peaked cap's colour (`hairStyle: 'cap'`), the straw hat's band, the visor, or the helmet's crest. */
+  hat?: 'cook' | 'straw' | 'kerchief' | 'visor' | 'helmet' | 'doctor' | 'fire' | 'feather' | 'shako' | 'none';
+  /**
+   * The peaked cap's colour (`hairStyle: 'cap'`), the straw hat's band, the visor, or the helmet's crest;
+   * the hat itself for `fire`, `feather` and `shako`.
+   */
   accent?: string;
+  /** The second colour of a `doctor`, `fire`, `feather` or `shako` hat: the heart, the badge, the band. */
+  trim?: string;
+  /** A third hat colour (the feather, the plume, the cap's badge): it takes the hair's light swatch. */
+  deco?: string;
+  /** A big letter bag at the right hip, a letter peeking out (its strap is the `sash`). */
+  bag?: string;
+  /** The top goes on as a long coat down over the thighs, open at the front. */
+  coat?: boolean;
+  /** What shows down the front of an open coat or cardigan. */
+  under?: string;
+  /** A row of buttons down the front (beside the opening, when there is one). */
+  buttons?: string;
+  /** A toy stethoscope round the neck. */
+  stetho?: boolean;
+  /** Bright bands round the sleeves and the trouser legs. */
+  bands?: string;
+  /** A wide frilly collar round the neck. */
+  ruff?: string;
+  /** A book in the left hand, held at the side; the cover's colour. */
+  book?: string;
+  /** A wooden toy sword held upright in the right hand, a round wooden shield on the left forearm. */
+  sword?: boolean;
   shoes?: string;
   /** Tall boots up the shin, in this colour. */
   boots?: string;
@@ -97,6 +130,10 @@ const CLOTH_SHADE = '#e6e0d2';
 const DUNGAREES = '#8a5a2b';
 const BOOTS = '#4a3426';
 const BUCKLE = '#eab02b';
+const WOOD = '#d8a062';
+const WOOD_DARK = '#a06a38';
+const STETHO = '#3a3a44';
+const STEEL = '#c8ccd2';
 
 /** Twelve townsfolk: even indices men, odd women, each clearly their own at the game's distance. */
 export const TOWN_LOOKS: TownLook[] = [
@@ -142,7 +179,7 @@ export const COOK_LOOK: TownLook = {
 };
 
 /** The town's working people: each reads as their job at the game's distance. */
-export const JOB_LOOKS: Record<'cook' | 'baker' | 'farmer' | 'keeper' | 'guard', TownLook> = {
+export const JOB_LOOKS: Record<'cook' | 'baker' | 'farmer' | 'keeper' | 'guard' | 'postman' | 'doctor' | 'teacher' | 'fireman' | 'actor' | 'soldier', TownLook> = {
   cook: COOK_LOOK,
   // the baker: a white kerchief with a coral hem and dots over a light-brown bob, a cream apron over a coral top, rosy cheeks
   baker: { figure: 'woman', hair: HAIR_LIGHT_BROWN, hairStyle: 'bob', hat: 'kerchief', skin: SKIN_LIGHT, top: CORAL, bottom: BROWN, skirt: true, apron: CREAM, rosy: true },
@@ -181,6 +218,81 @@ export const JOB_LOOKS: Record<'cook' | 'baker' | 'farmer' | 'keeper' | 'guard',
     moustache: true,
     tall: 1.05,
   },
+  // the postman: a blue peaked cap with a mustard badge, a blue jacket, a big mustard letter bag on its strap
+  postman: { figure: 'man', hair: HAIR_GINGER, hairStyle: 'cap', accent: BLUE, deco: MUSTARD, skin: SKIN_LIGHT, top: BLUE, long: true, sash: MUSTARD, bag: MUSTARD, bottom: NAVY },
+  // the doctor: a white cap with a coral heart, glasses, a long white coat open over teal, a stethoscope
+  doctor: {
+    figure: 'woman',
+    hair: HAIR_DARK,
+    hairStyle: 'bob',
+    hat: 'doctor',
+    trim: CORAL,
+    skin: SKIN_WARM,
+    top: WHITE,
+    long: true,
+    coat: true,
+    under: TEAL,
+    stetho: true,
+    bottom: TEAL,
+    glasses: true,
+  },
+  // the teacher: a chestnut bob, glasses, a mustard cardigan open over a cream blouse, a navy skirt, a coral book
+  teacher: { figure: 'woman', hair: HAIR_CHESTNUT, hairStyle: 'bob', skin: SKIN_LIGHT, top: MUSTARD, long: true, under: CREAM, buttons: SHOES_BROWN, bottom: NAVY, skirt: true, glasses: true, book: CORAL },
+  // the fireman: a coral fire helmet with a mustard badge and a neck flap, a charcoal jacket with mustard bands, tall boots
+  fireman: {
+    figure: 'man',
+    hair: HAIR_BLACK,
+    hairStyle: 'short',
+    hat: 'fire',
+    accent: CORAL,
+    trim: MUSTARD,
+    skin: SKIN_TAN,
+    top: CHARCOAL,
+    long: true,
+    stripes: MUSTARD,
+    bands: MUSTARD,
+    bottom: CHARCOAL,
+    boots: SHOES_DARK,
+    moustache: true,
+    tall: 1.04,
+  },
+  // the actor: a toy troubadour — a wide green hat with a cream feather, a white ruff, a pink jacket with a mustard belt
+  actor: {
+    figure: 'man',
+    hair: HAIR_BLOND,
+    hairStyle: 'short',
+    hat: 'feather',
+    accent: GREEN,
+    trim: MUSTARD,
+    deco: CREAM,
+    skin: SKIN_LIGHT,
+    top: PINK,
+    long: true,
+    tunic: MUSTARD,
+    ruff: WHITE,
+    bottom: NAVY,
+    shoes: SHOES_BROWN,
+  },
+  // a toy soldier of the town: a tall navy hat with a mustard badge and a cream plume, a coral tunic with a cream sash,
+  // a wooden toy sword and a round wooden shield
+  soldier: {
+    figure: 'man',
+    hair: HAIR_DARK,
+    hairStyle: 'short',
+    hat: 'shako',
+    accent: NAVY,
+    trim: MUSTARD,
+    deco: CREAM,
+    skin: SKIN_WARM,
+    top: CORAL,
+    long: true,
+    tunic: SHOES_BROWN,
+    sash: CREAM,
+    bottom: NAVY,
+    boots: SHOES_DARK,
+    sword: true,
+    tall: 1.04,
+  },
 };
 
 const shade = (hex: string, k: number): string => `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
@@ -190,7 +302,7 @@ export function townFace(look: TownLook): FaceSpec {
   const woman = look.figure === 'woman';
   // skin, hair, hair shade, ear, hat, hat trim, glasses, hair light
   const [hatC, trimC] = hatColours(look);
-  const swatches = [look.skin, look.hair, shade(look.hair, 0.78), shade(look.skin, 0.9), hatC, trimC, FRAME, shade(look.hair, 1.2)];
+  const swatches = [look.skin, look.hair, shade(look.hair, 0.78), shade(look.skin, 0.9), hatC, trimC, FRAME, look.deco ?? shade(look.hair, 1.2)];
   const pal: Record<string, string> = {
     H: look.hair,
     K: '#2a1c16',
@@ -220,6 +332,14 @@ function hatColours(look: TownLook): [string, string] {
     }
     case 'helmet':
       return [MUSTARD, look.accent ?? CORAL];
+    case 'doctor':
+      return [WHITE, look.trim ?? CORAL];
+    case 'fire':
+      return [look.accent ?? CORAL, look.trim ?? MUSTARD];
+    case 'feather':
+      return [look.accent ?? GREEN, look.trim ?? MUSTARD];
+    case 'shako':
+      return [look.accent ?? NAVY, look.trim ?? MUSTARD];
     default: {
       const c = look.accent ?? CORAL;
       return [c, shade(c, 0.8)];
@@ -268,6 +388,7 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
       // tall boots up the shin, a turned-down top
       p.box([legW + 0.025, 0.22, legW + 0.045], [0, -legH + 0.17, 0], look.boots).box([legW + 0.04, 0.045, legW + 0.06], [0, -legH + 0.28, 0], shade(look.boots, 1.25));
     }
+    if (look.bands) p.box([legW + 0.014, 0.055, legW + 0.034], [0, -legH + 0.37, 0], look.bands);
     p.box([legW + 0.01, 0.08, 0.28], [0, -legH + 0.06, 0.03], look.boots ?? shoes).box([legW + 0.015, 0.035, 0.285], [0, -legH + 0.0175, 0.03], SOLES).done();
   }
 
@@ -279,6 +400,12 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
     .box(man ? [0.18, 0.035, 0.02] : [0.22, 0.06, 0.02], [0, bodyH - (man ? 0.03 : 0.035), torsoD / 2], man ? shade(look.top, 0.82) : look.skin);
   if (look.stripes) {
     for (const y of [0.42, 0.66]) body.box([torsoW + 0.006, 0.055, torsoD + 0.006], [0, bodyH * y, 0], look.stripes);
+  }
+  if (look.under) {
+    // an open front: what is worn under it, between two edges of the top
+    const h = bodyH - 0.09;
+    body.box([0.13, h, 0.02], [0, 0.04 + h / 2, torsoD / 2 + 0.005], look.under);
+    for (const sx of [-1, 1]) body.box([0.03, h, 0.026], [sx * 0.08, 0.04 + h / 2, torsoD / 2 + 0.008], shade(look.top, 0.86));
   }
   if (look.tunic) {
     // the tunic's skirt over the hips, a belt with a mustard buckle
@@ -299,7 +426,54 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
       .box([torsoW + 0.1, 0.3, skirtD], [0, -0.1, 0], look.bottom)
       .box([torsoW + 0.11, 0.04, skirtD + 0.01], [0, -0.23, 0], shade(look.bottom, 0.82));
   }
+  if (look.coat) {
+    // the coat goes on down over the thighs: a slit up the front, two pockets, lapels by the neck
+    const lowD = (look.skirt ? skirtD : torsoD) + 0.04;
+    const coatC = shade(look.top, 0.88);
+    body
+      .box([torsoW + 0.05, 0.4, lowD], [0, -0.14, 0], look.top)
+      .box([torsoW + 0.06, 0.035, lowD + 0.01], [0, -0.325, 0], coatC)
+      .box([0.025, 0.38, 0.012], [0, -0.14, lowD / 2 + 0.003], coatC);
+    for (const sx of [-1, 1]) {
+      body
+        .box([0.12, 0.09, 0.02], [sx * 0.14, -0.12, lowD / 2 + 0.008], coatC)
+        .box([0.065, 0.17, 0.02], [sx * 0.1, bodyH - 0.1, torsoD / 2 + 0.012], coatC, [0, 0, sx * 0.3]);
+    }
+  }
   if (look.apron) addApron(body, look, bodyH, torsoW, look.skirt ? skirtD : torsoD, torsoD);
+  if (look.buttons) {
+    const bx = look.under ? 0.1 : 0;
+    for (const y of [0.78, 0.55, 0.32]) body.box([0.04, 0.04, 0.02], [bx, bodyH * y, torsoD / 2 + 0.014], look.buttons);
+  }
+  if (look.bag) {
+    // a big letter bag at the right hip where the strap ends: a flap, a buckle, a letter with a stamp peeking out
+    const z = torsoD / 2 + 0.065;
+    body
+      .box([0.27, 0.25, 0.11], [-0.12, -0.06, z], look.bag)
+      .box([0.2, 0.09, 0.016], [-0.12, 0.09, z - 0.02], WHITE)
+      .box([0.045, 0.045, 0.02], [-0.06, 0.11, z - 0.012], CORAL)
+      .box([0.28, 0.11, 0.12], [-0.12, 0.025, z + 0.005], shade(look.bag, 0.86))
+      .box([0.06, 0.05, 0.02], [-0.12, -0.025, z + 0.07], SHOES_BROWN);
+  }
+  if (look.stetho) {
+    // round the neck: one side hangs to the round chest piece, the other ends in the ear tips
+    const z = torsoD / 2 + 0.02;
+    body
+      .beam([-0.1, bodyH - 0.01, z], [-0.07, bodyH * 0.36, z + 0.01], 0.032, STETHO)
+      .box([0.1, 0.1, 0.035], [-0.07, bodyH * 0.3, z + 0.015], STEEL)
+      .beam([0.1, bodyH - 0.01, z], [0.08, bodyH * 0.58, z + 0.01], 0.032, STETHO)
+      .box([0.05, 0.05, 0.04], [0.08, bodyH * 0.55, z + 0.012], STEEL);
+  }
+  if (look.ruff) {
+    // a wide frilly collar: a round plate of cloth with little pleats all round its rim
+    const c = look.ruff;
+    const y = bodyH + 0.01;
+    body.box([0.64, 0.075, 0.42], [0, y, 0], c).box([0.52, 0.075, 0.52], [0, y, 0], c);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      body.box([0.08, 0.08, 0.08], [Math.sin(a) * 0.31, y, Math.cos(a) * 0.25], i % 2 ? c : shade(c, 0.9), [0, a + Math.PI / 4, 0]);
+    }
+  }
   body.done();
 
   addHead(kit, parts.head, look);
@@ -318,7 +492,24 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
     } else {
       a.box([armW + 0.01, 0.22, armW + 0.03], [0, -0.05, 0], look.top).box([armW - 0.025, armLen - 0.24, armW - 0.01], [0, -0.14 - (armLen - 0.24) / 2, 0], look.skin);
     }
-    a.box([armW - 0.015, 0.12, armW + 0.005], [0, -armLen + 0.06, 0], look.skin).done();
+    if (look.bands && look.long) a.box([armW + 0.012, 0.05, armW + 0.032], [0, -armLen + 0.25, 0], look.bands);
+    a.box([armW - 0.015, 0.12, armW + 0.005], [0, -armLen + 0.06, 0], look.skin);
+    if (look.book && arm === parts.armL) {
+      // a big book held at the side, its cover turned out and forward, spine to the back:
+      // two covers, the cream pages between them, a little label on the cover
+      const th = -0.6;
+      const c = [armW / 2 + 0.04, -armLen + 0.12, 0.05];
+      const at = (ox: number, oy: number, oz: number): V3 => [c[0] + ox * Math.cos(th) + oz * Math.sin(th), c[1] + oy, c[2] - ox * Math.sin(th) + oz * Math.cos(th)];
+      const rot: V3 = [0, th, 0];
+      a.box([0.018, 0.32, 0.26], at(-0.034, 0, 0), look.book, rot)
+        .box([0.018, 0.32, 0.26], at(0.034, 0, 0), look.book, rot)
+        .box([0.054, 0.3, 0.24], at(0, 0, 0.012), WHITE, rot)
+        .box([0.086, 0.32, 0.022], at(0, 0, -0.12), shade(look.book, 0.82), rot)
+        .box([0.02, 0.08, 0.12], at(0.045, 0.06, 0.01), CREAM, rot);
+    }
+    if (look.sword && arm === parts.armR) addSword(a, -armLen + 0.06);
+    if (look.sword && arm === parts.armL) addShield(a, armW, -armLen * 0.55);
+    a.done();
   }
 
   const top = hairTop(look);
@@ -329,6 +520,10 @@ export function buildTownsfolk(skin: Skin, look: TownLook): Rig {
 function hairTop(look: TownLook): number {
   if (look.hat === 'cook') return 0.84;
   if (look.hat === 'helmet') return 0.81;
+  if (look.hat === 'shako') return 1.03;
+  if (look.hat === 'feather') return 0.9;
+  if (look.hat === 'fire') return 0.76;
+  if (look.hat === 'doctor') return 0.66;
   if (look.hat === 'straw') return 0.64;
   if (look.hat === 'kerchief') return 0.65;
   if (look.hairStyle === 'bun') return 0.66;
@@ -336,6 +531,40 @@ function hairTop(look: TownLook): number {
   if (look.hairStyle === 'pony') return 0.7;
   if (look.hairStyle === 'curly') return 0.57;
   return 0.54;
+}
+
+/** A wooden toy sword held upright in the fist, tipped a little forward: a round pommel, a wide guard, a blunt round-tipped blade. */
+function addSword(a: PartBuilder, handY: number): void {
+  const tilt = 0.5;
+  const u = (d: number, x = 0): [number, number, number] => [x, handY + Math.cos(tilt) * d, 0.06 + Math.sin(tilt) * d];
+  const rot: [number, number, number] = [tilt, 0, 0];
+  a.box([0.06, 0.2, 0.06], u(0.02), WOOD_DARK, rot)
+    .box([0.085, 0.07, 0.085], u(-0.1), WOOD_DARK, rot)
+    .box([0.26, 0.06, 0.08], u(0.14), WOOD_DARK, rot)
+    .box([0.12, 0.42, 0.05], u(0.38), WOOD, rot)
+    .box([0.035, 0.38, 0.056], u(0.37), shade(WOOD, 1.12), rot)
+    .box([0.08, 0.06, 0.05], u(0.61), WOOD, rot);
+}
+
+/** A round wooden shield on the forearm, turned out and a little forward: a dark rim, light boards, a mustard boss. */
+function addShield(a: PartBuilder, armW: number, y: number): void {
+  const yaw = 0.55;
+  const n: [number, number] = [Math.sin(yaw), Math.cos(yaw)];
+  const at = (out: number): [number, number, number] => [armW / 2 + 0.05 + n[0] * out, y, 0.05 + n[1] * out];
+  const disc = (d: number, out: number, c: string, t: number): void => {
+    // an octagon: two crossed bars and a square turned on its corner, all in the shield's plane
+    a.box([d, d * 0.6, t], at(out), c, [0, yaw, 0])
+      .box([d * 0.6, d, t], at(out), c, [0, yaw, 0])
+      .box([d * 0.72, d * 0.72, t], at(out), c, [0, yaw, Math.PI / 4]);
+  };
+  disc(0.44, 0, WOOD_DARK, 0.04);
+  disc(0.35, 0.012, WOOD, 0.04);
+  // the joins of its boards, then the boss
+  for (const dy of [-0.075, 0.075]) {
+    const p = at(0.03);
+    a.box([0.3, 0.02, 0.03], [p[0], p[1] + dy, p[2]], shade(WOOD, 0.86), [0, yaw, 0]);
+  }
+  a.box([0.11, 0.11, 0.05], at(0.035), BUCKLE, [0, yaw, Math.PI / 4]);
 }
 
 /** A bib on the chest, a skirt of cloth down over the thighs, a tie round the waist. */
@@ -356,6 +585,23 @@ function addApron(b: PartBuilder, look: TownLook, bodyH: number, torsoW: number,
         .box([0.065, bodyH * 0.6, 0.03], [x, bodyH * 0.69, -torsoD / 2 - 0.015], c)
         .box([0.045, 0.045, 0.02], [x, bodyH - 0.11, torsoD / 2 + 0.03], BUCKLE);
     }
+  }
+}
+
+/** A toy heart of three boxes: two round lobes and a square on its corner for the point. `top` lies flat, point to the front; `front` stands up, point down. */
+function heart(b: PartBuilder, paint: Paint, side: 'top' | 'front', at: V3, k: number): void {
+  const [x, y, z] = at;
+  const lobe = 0.1 * k;
+  const point = 0.11 * k;
+  const t = 0.03;
+  if (side === 'top') {
+    b.box([lobe, t, lobe], [x - 0.048 * k, y, z - 0.035 * k], paint)
+      .box([lobe, t, lobe], [x + 0.048 * k, y, z - 0.035 * k], paint)
+      .box([point, t, point], [x, y, z + 0.02 * k], paint, [0, Math.PI / 4, 0]);
+  } else {
+    b.box([lobe, lobe, t], [x - 0.048 * k, y + 0.035 * k, z], paint)
+      .box([lobe, lobe, t], [x + 0.048 * k, y + 0.035 * k, z], paint)
+      .box([point, point, t], [x, y - 0.02 * k, z], paint, [0, 0, Math.PI / 4]);
   }
 }
 
@@ -486,6 +732,51 @@ function addHead(kit: Kit, head: THREE.Object3D, look: TownLook): void {
       .box([0.08, 0.1, 0.44], [0, 0.765, -0.03], trim)
       .box([0.08, 0.06, 0.08], [0, 0.73, 0.2], trim)
       .box([0.1, 0.1, 0.03], [0, 0.55, 0.26], trim, [0, 0, Math.PI / 4]);
+  } else if (look.hat === 'doctor') {
+    // a low round white cap, a coral heart on its top (seen from the steep camera) and one in front
+    b.box([0.57, 0.14, 0.52], [0, 0.52, -0.01], hat)
+      .box([0.5, 0.06, 0.45], [0, 0.615, -0.015], hat)
+      .box([0.58, 0.03, 0.53], [0, 0.46, -0.01], trim);
+    heart(b, trim, 'top', [0, 0.65, 0], 1);
+    heart(b, trim, 'front', [0, 0.535, 0.255], 0.62);
+  } else if (look.hat === 'fire') {
+    // a fire helmet: a round crown in steps with a comb from front to back, a short brim in front,
+    // a long neck flap sloping down the back, a mustard badge in front
+    b.box([0.56, 0.13, 0.52], [0, 0.515, -0.01], hat)
+      .box([0.46, 0.09, 0.44], [0, 0.62, -0.015], hat)
+      .box([0.32, 0.05, 0.32], [0, 0.685, -0.02], hat)
+      .box([0.075, 0.07, 0.5], [0, 0.72, -0.03], hat)
+      .box([0.66, 0.035, 0.6], [0, 0.455, -0.03], hat)
+      .box([0.62, 0.035, 0.22], [0, 0.4, -0.38], hat, [-0.55, 0, 0])
+      .box([0.17, 0.15, 0.03], [0, 0.58, 0.255], trim)
+      .box([0.12, 0.08, 0.03], [0, 0.66, 0.235], trim)
+      .box([0.08, 0.06, 0.035], [0, 0.575, 0.27], hat);
+  } else if (look.hat === 'feather') {
+    // a wide floppy hat tipped to one side: a broad brim, a low crown with its band, a long feather
+    // rising from the band and curling back
+    const tip: [number, number, number] = [0, 0, 0.12];
+    b.box([0.82, 0.035, 0.68], [0, 0.505, -0.01], hat, tip)
+      .box([0.5, 0.15, 0.46], [0.02, 0.585, -0.01], hat, tip)
+      .box([0.51, 0.045, 0.47], [0.02, 0.535, -0.01], trim, tip)
+      .box([0.42, 0.03, 0.38], [0.03, 0.665, -0.01], hat, tip)
+      .beam([0.2, 0.6, 0.02], [0.32, 0.86, -0.12], 0.085, hLight, 0.05)
+      .beam([0.32, 0.86, -0.12], [0.36, 0.96, -0.32], 0.07, hLight, 0.045)
+      .beam([0.36, 0.96, -0.32], [0.34, 0.92, -0.44], 0.05, hLight, 0.04);
+  } else if (look.hat === 'shako') {
+    // a tall toy soldier's hat: a band, a tall crown a little wider at the top, a short peak,
+    // a mustard badge in front, a round cream plume on top
+    b.box([0.54, 0.06, 0.5], [0, 0.48, -0.005], trim)
+      .box([0.49, 0.3, 0.45], [0, 0.65, -0.005], hat)
+      .box([0.53, 0.05, 0.49], [0, 0.79, -0.005], hat)
+      .box([0.54, 0.035, 0.5], [0, 0.82, -0.005], trim)
+      .box([0.42, 0.025, 0.12], [0, 0.47, 0.28], hat, [-0.25, 0, 0])
+      .box([0.13, 0.13, 0.03], [0, 0.64, 0.23], trim, [0, 0, Math.PI / 4])
+      .box([0.16, 0.14, 0.16], [0, 0.9, 0.04], hLight, [0, Math.PI / 4, 0])
+      .box([0.1, 0.08, 0.1], [0, 0.99, 0.04], hLight, [0, Math.PI / 4, 0]);
+  }
+  if (look.hairStyle === 'cap' && look.deco) {
+    // a little badge on the front of the cap
+    b.box([0.12, 0.07, 0.03], [0, 0.52, 0.255], hLight);
   }
 
   if (look.glasses) {

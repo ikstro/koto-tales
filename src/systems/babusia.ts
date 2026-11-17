@@ -420,7 +420,7 @@ function* moveOffChess(ctx: Ctx): Generator<void> {
   b.brought = brought;
 }
 
-/** Nothing else has this ground: the heroes' home, villages, castles, the chess kingdom, lighthouses, bridges, the lair, the child's buildings. */
+/** Nothing else has this ground: the heroes' home, villages, castles, the chess kingdom, lighthouses, bridges, the lair, the child's buildings and towns. */
 function freeGround(ctx: Ctx, ox: number, oz: number): boolean {
   const { world: w, save } = ctx;
   const x = ox + BABUSIA_HOUSE.sizeX / 2;
@@ -438,6 +438,8 @@ function freeGround(ctx: Ctx, ox: number, oz: number): boolean {
   if ((w.bridgesNear?.(x, z, 18) ?? []).length) return false;
   if (ctx.boss?.inZone(x, z, 28)) return false;
   if (save.placed.some((b) => !off(b, 26))) return false;
+  // a town's ground (its roads run further than its buildings)
+  if (save.city.towns.some((t) => t.hall && !off(t, 66))) return false;
   return !save.portal || off(save.portal, 16);
 }
 

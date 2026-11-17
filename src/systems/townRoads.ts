@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { CITY, type Town } from '../content/city';
 import { TILE, neighbours, tileAt, tileCentre } from '../content/townRoads';
 import type { Ctx } from '../core/ctx';
-import { RoadView } from '../render/townRoads';
+import { LAMP_H, RoadView } from '../render/townRoads';
+import { setStreetGlows } from '../render/lanterns';
 import { sfx } from '../voice/sfx';
 import { B } from '../world/blocks';
 
@@ -18,6 +19,7 @@ let town: Town | null = null;
 let open = false;
 let tiles = new Set<number>();
 let wet: ReadonlySet<number> = new Set();
+let lamps: 'none' | 'dark' | 'lit' = 'none';
 /** Bumped on every change: the town looks at its roads again (systems/city.ts). */
 let version = 0;
 let drawn = -1;
@@ -40,6 +42,8 @@ export function useRoads(ctx: Ctx, t: Town | null, canLay: boolean): void {
   town = t;
   tiles = new Set(t?.roads ?? []);
   wet = new Set();
+  lamps = 'none';
+  setStreetGlows([], 0);
   laid.length = 0;
   version++;
   ctx.skin.coverDecor?.(roadCell);
@@ -55,6 +59,13 @@ export const roadCell = (x: number, z: number): boolean => tiles.has(tileAt(x, z
 export function setWet(next: ReadonlySet<number>): void {
   if (next.size === wet.size && [...next].every((k) => wet.has(k))) return;
   wet = next;
+  drawn = -1;
+}
+
+/** Street lamps along the road: none without a substation; dark until it has power. */
+export function setLamps(next: 'none' | 'dark' | 'lit'): void {
+  if (next === lamps) return;
+  lamps = next;
   drawn = -1;
 }
 
@@ -166,10 +177,15 @@ export function redrawRoads(): void {
 export function updateTownRoads(ctx: Ctx, dt: number, show: boolean, under: (x: number, z: number) => boolean): void {
   if (!view) return;
   view.visible = show && tiles.size > 0;
-  if (!view.visible) return;
+  if (!view.visible) {
+    if (drawn !== -1) setStreetGlows([], 0);
+    drawn = -1;
+    return;
+  }
   if (drawn !== version) {
     drawn = version;
-    view.rebuild(ctx.world, tiles, wet, under);
+    view.rebuild(ctx.world, tiles, wet, under, lamps);
+    setStreetGlows(view.glows, LAMP_H);
   }
   view.update(dt);
 }

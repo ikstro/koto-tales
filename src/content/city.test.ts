@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BAKERY_GIFT, CITY, CITY_OPEN, FARM_BASKET, JOBS, LEVELS, PRODUCT_PRICES, SELL_PRICES, UPGRADES, advanceJob, arrive, buyProduct, canUpgrade, cheer, claimHall,
-  collectJar, dishCount, finishMeal, fountainCheers, freshCity, freshTown, giftReady, guardWin, levelOf, mealPrice, nextDish, normalCity, pantrySize, places,
+  BAKERY_GIFT, CITY, CITY_KINDS, CITY_MOST, CITY_PRICES, CITY_OPEN, DECOR, isDecor, houseNeed, showCheers, soldierEvery, soldierWin, soldiersOf, trainTo, FARM_BASKET, JOBS, LEVELS, PRODUCT_PRICES, SELL_PRICES, UPGRADES, advanceJob, arrive, buyProduct, canUpgrade, cheer, claimHall,
+  collectJar, dishCount, finishMeal, flagOf, fountainCheers, freshCity, grantHall, hallFits, hallsAllowed, moveIn, freshTown, giftReady, guardWin, levelOf, mealPrice, nextDish, normalCity, pantrySize, places,
   reserveMeal, seats, sell, spend, staff, startJob, stockCount, takeGift, takesNewcomer, townAt, transfer, upgrade, upgradeCity30, upgradeCity31, workerOf,
   type CityKind, type CityObject, type CityThing, type Resident, type Stock, type Town, type Wallet,
 } from './city';
-import { WISHES } from './townWishes';
+import { WISHES, grant } from './townWishes';
 import { OWN_DISHES, RECIPES } from './recipes';
 import { migrate, freshSave, SAVE_VERSION } from '../systems/save';
 import { tileAt, tileKey } from './townRoads';
@@ -310,11 +310,10 @@ describe('town: the hall and the ground', () => {
     expect(s.towns).toHaveLength(1);
     expect(t).toMatchObject({ x: 20, z: 20 });
     expect(t.roads).toEqual([home, near]);
-    // a hall with another instance takes the same single town
+    // step 3: a hall with another instance begins another town
     claimHall(s, 'city-2', 100, 100);
-    expect(s.towns).toHaveLength(1);
-    expect(s.towns[0].hall).toBe('city-2');
-    expect(s.towns[0].roads).toEqual([]);
+    expect(s.towns).toHaveLength(2);
+    expect(s.towns[1]).toMatchObject({ id: 2, hall: 'city-2' });
   });
   it('townAt: inside the radius, outside it, and with extra reach', () => {
     const s = freshCity();
@@ -617,9 +616,9 @@ describe('town: upgradeCity30', () => {
   it('output through normalCity loses nothing', () => {
     const { save } = fullTown();
     const out = upgradeCity30(clone(save)) as Loose;
-    expect(normalCity(clone(out.city))).toEqual(out.city);
+    expect(normalCity(clone(out.city))).toEqual({ ...out.city, halls: 1 }); // the old save is given its one hall
     const lone = upgradeCity30(clone(base({ unlocked: true, next: 2, objects: { 'city-1': oldObj('city_hall') } }, { placed: [rec('city_hall', 0, 0, 'city-1')] }))) as Loose;
-    expect(normalCity(clone(lone.city))).toEqual(lone.city);
+    expect(normalCity(clone(lone.city))).toEqual({ ...lone.city, halls: 1 });
   });
   it('a save with no town at all comes out as a fresh one', () => {
     const out = upgradeCity30({ coins: 3 }) as Loose;
@@ -1079,7 +1078,7 @@ describe('town: step 2', () => {
       const c = normalCity(raw());
       expect(c.open).toEqual([...CITY_OPEN, 'city_tower']);
       expect(c.deeds).toEqual({ city_bakery: 7 });
-      expect(c.counts).toEqual({ watered: 0, harvests: 2, cooked: 0 });
+      expect(c.counts).toEqual({ watered: 0, harvests: 2, cooked: 0, waves: 0 });
     });
     it('is idempotent and survives JSON', () => {
       const once = normalCity(raw());
@@ -1117,7 +1116,7 @@ describe('town: step 2', () => {
       const out = upgradeCity31(clone(v31({ 'city-1': hall() }, { coins: 77, inv: { apple: 3 } }))) as Loose;
       expect(out.coins).toBe(77);
       expect(out.inv).toEqual({ apple: 3 });
-      expect(out.city.counts).toEqual({ watered: 0, harvests: 0, cooked: 0 });
+      expect(out.city.counts).toEqual({ watered: 0, harvests: 0, cooked: 0, waves: 0 });
       expect(out.city.open).toEqual([...CITY_OPEN]);
     });
     it('run twice gives the same result', () => {
@@ -1130,6 +1129,461 @@ describe('town: step 2', () => {
       expect(s.city.open).toContain('city_tower');
       expect(s.kit.city_shop).toBe(1);
       expect(migrate(clone(s) as Loose)).toEqual(s);
+    });
+  });
+});
+
+describe('town: several towns', () => {
+  const hallObj = (uid: string): CityObject => ({ uid, kind: 'city_hall', level: 0, stock: {}, job: null, jar: 0, day: 0 });
+  void hallObj;
+  const withTowns = (...towns: Town[]) => {
+    const s = freshCity();
+    s.unlocked = true;
+    s.towns = towns;
+    return s;
+  };
+  const at = (id: number, hall: string | null, x: number, z: number, over: Partial<Town> = {}): Town => ({ ...freshTown(id), hall, x, z, ...over });
+
+  describe('claimHall', () => {
+    it('the first hall makes town 1', () => {
+      const s = freshCity();
+      const t = claimHall(s, 'city-1', 10, 20);
+      expect(s.towns).toHaveLength(1);
+      expect(t).toMatchObject({ id: 1, hall: 'city-1', x: 10, z: 20 });
+    });
+    it('the same uid elsewhere moves that town, keeps its people, drops roads outside the new ground', () => {
+      const s = freshCity();
+      const t = claimHall(s, 'city-1', 0, 0);
+      t.residents = [resident(1), resident(2)];
+      t.roads = [tileAt(0, 0), tileAt(CITY.radius + 40, 0)];
+      const moved = claimHall(s, 'city-1', 4, 4);
+      expect(s.towns).toHaveLength(1);
+      expect(moved.id).toBe(1);
+      expect(moved).toMatchObject({ x: 4, z: 4 });
+      expect(moved.residents).toHaveLength(2);
+      expect(moved.roads).toEqual([tileAt(0, 0)]);
+    });
+    it('a different uid makes a new town with the next id', () => {
+      const s = freshCity();
+      claimHall(s, 'city-1', 0, 0);
+      const b = claimHall(s, 'city-2', 200, 0);
+      expect(s.towns.map((t) => [t.id, t.hall])).toEqual([[1, 'city-1'], [2, 'city-2']]);
+      expect(b.id).toBe(2);
+      expect(claimHall(s, 'city-3', 400, 0).id).toBe(3);
+    });
+    it('a town with no hall (an old save) is taken by the first hall put up', () => {
+      const s = withTowns(at(1, null, 5, 5, { residents: [resident(1)] }));
+      const t = claimHall(s, 'city-7', 50, 60);
+      expect(s.towns).toHaveLength(1);
+      expect(t).toMatchObject({ id: 1, hall: 'city-7', x: 50, z: 60 });
+      expect(t.residents).toHaveLength(1);
+    });
+  });
+
+  describe('hallFits', () => {
+    it('is free with no towns', () => {
+      expect(hallFits(freshCity(), null, 0, 0)).toBe(true);
+    });
+    it('refuses nearer than CITY.apart and allows exactly CITY.apart', () => {
+      const s = withTowns(at(1, 'city-1', 0, 0));
+      expect(hallFits(s, null, CITY.apart - 1, 0)).toBe(false);
+      expect(hallFits(s, null, CITY.apart, 0)).toBe(true);
+      expect(hallFits(s, 'city-2', 0, 0)).toBe(false);
+    });
+    it('the hall own town does not count when it is put up again', () => {
+      const s = withTowns(at(1, 'city-1', 0, 0));
+      expect(hallFits(s, 'city-1', 3, 3)).toBe(true);
+    });
+    it('a town with hall null does not count', () => {
+      const s = withTowns(at(1, null, 0, 0));
+      expect(hallFits(s, null, 1, 1)).toBe(true);
+    });
+  });
+
+  describe('hallsAllowed / grantHall', () => {
+    it('is 0 while the town is not unlocked, 1 at the start', () => {
+      expect(hallsAllowed(freshCity())).toBe(0);
+      expect(hallsAllowed(withTowns(at(1, 'city-1', 0, 0)))).toBe(1);
+    });
+    it('2 once any town is level 2, 3 once any is level 3, never above CITY.towns', () => {
+      expect(hallsAllowed(withTowns(at(1, 'a', 0, 0), at(2, 'b', 200, 0, { level: 2 })))).toBe(2);
+      expect(hallsAllowed(withTowns(at(1, 'a', 0, 0, { level: 3 })))).toBe(3);
+      expect(hallsAllowed(withTowns(at(1, 'a', 0, 0, { level: 9 })))).toBeLessThanOrEqual(CITY.towns);
+    });
+    it('grantHall counts one at a time and says false when nothing is due', () => {
+      const s = withTowns(at(1, 'a', 0, 0));
+      s.halls = 1;
+      expect(grantHall(s)).toBe(false);
+      expect(s.halls).toBe(1);
+      s.towns[0].level = 2;
+      expect(grantHall(s)).toBe(true);
+      expect(s.halls).toBe(2);
+      expect(grantHall(s)).toBe(false);
+    });
+    it('at level 3 from 1 hall it gives two and then stops', () => {
+      const s = withTowns(at(1, 'a', 0, 0, { level: 3 }));
+      s.halls = 1;
+      expect([grantHall(s), grantHall(s), grantHall(s)]).toEqual([true, true, false]);
+      expect(s.halls).toBe(3);
+    });
+    it('a locked town grants nothing', () => {
+      expect(grantHall(freshCity())).toBe(false);
+    });
+  });
+
+  describe('flagOf', () => {
+    it('ids 1, 2, 3 give 0, 1, 2 and any id stays inside 0…2', () => {
+      expect([1, 2, 3].map((id) => flagOf({ id }))).toEqual([0, 1, 2]);
+      for (const id of [-5, 0, 4, 7, 100]) {
+        const f = flagOf({ id });
+        expect(f).toBeGreaterThanOrEqual(0);
+        expect(f).toBeLessThanOrEqual(2);
+      }
+    });
+  });
+
+  describe('moveIn', () => {
+    const setup = () => {
+      const a = at(1, 'h1', 0, 0, {
+        residents: [resident(1, { home: 'city-1', job: 'city-2', meal: { at: 'city-3', dish: 'babusia_pie', left: 1, seat: 0 } }), resident(2, { home: 'city-4' }), resident(3, { home: 'city-1' })],
+        wishes: [{ id: 1, who: 1, kind: 'music', what: '', goal: 1, have: 0 }, { id: 2, who: 2, kind: 'music', what: '', goal: 1, have: 0 }],
+      });
+      const b = at(2, 'h2', 200, 0, { residents: [resident(1, { home: 'city-9' }), resident(2, { home: 'city-9' })] });
+      return { s: withTowns(a, b), a, b };
+    };
+    const total = (s: ReturnType<typeof freshCity>) => s.towns.reduce((n, t) => n + t.residents.length, 0);
+    it('residents whose home is among the houses join this town fresh', () => {
+      const { s, a, b } = setup();
+      const before = total(s);
+      expect(moveIn(s, b, ['city-1'])).toBe(2);
+      expect(total(s)).toBe(before);
+      expect(a.residents.map((r) => r.home)).toEqual(['city-4']);
+      expect(b.residents).toHaveLength(4);
+      const joined = b.residents.slice(2);
+      expect(joined.map((r) => r.id)).toEqual([3, 4]);
+      expect(new Set(b.residents.map((r) => r.id)).size).toBe(4);
+      for (const r of joined) {
+        expect(r.job).toBeNull();
+        expect(r.meal).toBeNull();
+      }
+    });
+    it('wishes of the movers are dropped in the old town, the others stay', () => {
+      const { s, a, b } = setup();
+      moveIn(s, b, ['city-1']);
+      expect(a.wishes.map((w) => w.who)).toEqual([2]);
+    });
+    it('a house of this same town moves nobody', () => {
+      const { s, b } = setup();
+      const before = total(s);
+      expect(moveIn(s, b, ['city-9'])).toBe(0);
+      expect(total(s)).toBe(before);
+    });
+  });
+
+  describe('normalCity halls', () => {
+    const raw = (over: Record<string, unknown> = {}) => ({ unlocked: true, next: 1, objects: {}, packed: [], towns: [], ...over });
+    it('a missing halls value in an unlocked save becomes 1, a locked save has 0', () => {
+      expect(normalCity(raw()).halls).toBe(1);
+      expect(normalCity(raw({ unlocked: false, halls: 2 })).halls).toBe(0);
+    });
+    it('values above CITY.towns are cut, a valid 2 is kept', () => {
+      expect(normalCity(raw({ halls: 99 })).halls).toBe(CITY.towns);
+      expect(normalCity(raw({ halls: 2 })).halls).toBe(2);
+    });
+  });
+
+  describe('townAt with two towns', () => {
+    const s = withTowns(at(1, 'a', 0, 0), at(2, 'b', CITY.apart, 0));
+    it('each point belongs to the nearer town', () => {
+      expect(townAt(s, 10, 0)?.id).toBe(1);
+      expect(townAt(s, CITY.apart - 10, 0)?.id).toBe(2);
+      expect(townAt(s, CITY.apart / 2 - 1, 0)?.id).toBe(1);
+      expect(townAt(s, CITY.apart / 2 + 1, 0)?.id).toBe(2);
+    });
+    it('a point outside both radii belongs to none', () => {
+      expect(townAt(s, 0, CITY.radius + 10)).toBeNull();
+      expect(townAt(s, CITY.apart / 2, 1000)).toBeNull();
+    });
+  });
+});
+
+describe('town: the big town', () => {
+  const objOf = (kind: CityObject['kind'], over: Partial<CityObject> = {}): CityObject => ({ uid: 'city-5', kind, level: 0, stock: {}, job: null, jar: 0, day: 0, ...over });
+  const atLevel = (level: number, residents: Resident[] = []): Town => ({ ...freshTown(1), level, residents });
+  const crowd = (n: number, home = 'city-1'): Resident[] => Array.from({ length: n }, (_, i) => resident(i + 1, { home }));
+
+  describe('levels', () => {
+    it('four levels: 4, 8, 14, 20 people; water from 2, light from 3, fun from 4', () => {
+      expect(LEVELS.map((l) => l.residents)).toEqual([4, 8, 14, 20]);
+      expect(LEVELS.map((l) => [l.water, l.light, l.fun])).toEqual([[false, false, false], [true, false, false], [true, true, false], [true, true, true]]);
+      expect(CITY.residents).toBe(20);
+      expect(levelOf({ level: 4 }).residents).toBe(20);
+      expect(levelOf({ level: 9 }).residents).toBe(20);
+      expect(levelOf({ level: 0 }).residents).toBe(4);
+    });
+    it('cheer raises a town to level 4 and at level 4 pays coins and starts the ring again', () => {
+      const w = wallet();
+      const t = atLevel(1);
+      for (let level = 2; level <= 4; level++) {
+        for (let i = 1; i < CITY.joy; i++) expect(cheer(w, t)).toBe('stud');
+        expect(cheer(w, t)).toBe('level');
+        expect(t.level).toBe(level);
+        expect(t.joy).toBe(0);
+      }
+      expect(w.coins).toBe(0);
+      for (let i = 1; i < CITY.joy; i++) expect(cheer(w, t)).toBe('stud');
+      expect(cheer(w, t)).toBe('ring');
+      expect(t.level).toBe(4);
+      expect(t.joy).toBe(0);
+      expect(w.coins).toBe(CITY.joyCoins);
+      expect(w.city.earned).toBe(CITY.joyCoins);
+    });
+  });
+
+  describe('newcomers and what a house needs', () => {
+    const h = house();
+    it('level 1 needs nothing, level 2 water, level 3 water and light, level 4 all three', () => {
+      expect(takesNewcomer(atLevel(1), h, false, false, false)).toBe(true);
+      expect(takesNewcomer(atLevel(2), h, false)).toBe(false);
+      expect(takesNewcomer(atLevel(2), h, true, false, false)).toBe(true);
+      expect(takesNewcomer(atLevel(3), h, true, false)).toBe(false);
+      expect(takesNewcomer(atLevel(3), h, false, true)).toBe(false);
+      expect(takesNewcomer(atLevel(3), h, true, true, false)).toBe(true);
+      expect(takesNewcomer(atLevel(4), h, true, true, false)).toBe(false);
+      expect(takesNewcomer(atLevel(4), h, true, false, true)).toBe(false);
+      expect(takesNewcomer(atLevel(4), h, false, true, true)).toBe(false);
+      expect(takesNewcomer(atLevel(4), h, true, true, true)).toBe(true);
+    });
+    it('light and fun default to true', () => {
+      expect(takesNewcomer(atLevel(4), h, true)).toBe(true);
+      expect(takesNewcomer(atLevel(4), h, false)).toBe(false);
+    });
+    it('the people of a town stop at the level number, at 20 at most', () => {
+      expect(takesNewcomer(atLevel(4, crowd(19)), house('city-2'), true)).toBe(true);
+      expect(takesNewcomer(atLevel(4, crowd(20)), house('city-2'), true)).toBe(false);
+      expect(takesNewcomer(atLevel(3, crowd(14)), house('city-2'), true)).toBe(false);
+      expect(takesNewcomer(atLevel(4, crowd(20)), house('city-2', 2), true)).toBe(false);
+    });
+    it('only a house takes someone', () => {
+      expect(takesNewcomer(atLevel(4), objOf('city_post'), true)).toBe(false);
+    });
+    it('houseNeed names the first thing missing: water, then light, then fun', () => {
+      expect(houseNeed(atLevel(1), false, false, false)).toBeNull();
+      expect(houseNeed(atLevel(2), false, false, false)).toBe('water');
+      expect(houseNeed(atLevel(2), true, false, false)).toBeNull();
+      expect(houseNeed(atLevel(3), false, false, false)).toBe('water');
+      expect(houseNeed(atLevel(3), true, false, false)).toBe('light');
+      expect(houseNeed(atLevel(3), true, true, false)).toBeNull();
+      expect(houseNeed(atLevel(4), false, false, false)).toBe('water');
+      expect(houseNeed(atLevel(4), true, false, false)).toBe('light');
+      expect(houseNeed(atLevel(4), true, true, false)).toBe('fun');
+      expect(houseNeed(atLevel(4), true, true, true)).toBeNull();
+    });
+    it('houseNeed agrees with takesNewcomer', () => {
+      for (let level = 1; level <= 4; level++) {
+        for (const w of [false, true]) for (const l of [false, true]) for (const f of [false, true]) {
+          expect(takesNewcomer(atLevel(level), h, w, l, f)).toBe(houseNeed(atLevel(level), w, l, f) === null);
+        }
+      }
+    });
+  });
+
+  describe('the new kinds', () => {
+    const NEW = ['city_power', 'city_barracks', 'city_post', 'city_hospital', 'city_station', 'city_school', 'city_fire', 'city_theatre', 'city_monument', 'city_bench', 'city_flag'] as const;
+    it('every new kind is a kind and has a price; only the bench and the flag are sold from the start, the rest wait for their deeds', () => {
+      for (const k of NEW) {
+        expect(CITY_KINDS).toContain(k);
+        expect(CITY_PRICES[k]).toBeGreaterThan(0);
+        expect(CITY_OPEN.includes(k)).toBe(k === 'city_bench' || k === 'city_flag');
+      }
+      for (const k of CITY_KINDS) expect(CITY_PRICES[k]).toBeGreaterThanOrEqual(0);
+      expect(new Set(CITY_KINDS).size).toBe(CITY_KINDS.length);
+    });
+    it('benches and flags: up to 6', () => {
+      expect(CITY_MOST.city_bench).toBe(6);
+      expect(CITY_MOST.city_flag).toBe(6);
+    });
+    it('the new places of work have their workers', () => {
+      expect(JOBS.city_post).toBe('postman');
+      expect(JOBS.city_hospital).toBe('doctor');
+      expect(JOBS.city_school).toBe('teacher');
+      expect(JOBS.city_fire).toBe('fireman');
+      expect(JOBS.city_theatre).toBe('actor');
+      expect(JOBS.city_barracks).toBeUndefined();
+    });
+    it('decor is the bench, the flag and the monument', () => {
+      expect([...DECOR].sort()).toEqual(['city_bench', 'city_flag', 'city_monument']);
+      for (const k of DECOR) expect(isDecor(k)).toBe(true);
+      for (const k of ['city_house', 'city_hall', 'city_post', 'city_road', 'nonsense']) expect(isDecor(k)).toBe(false);
+    });
+    it('staff fills the places in order: restaurant, shop, bakery, farm, guard, hospital, post, fire, school, theatre', () => {
+      const kinds = ['city_theatre', 'city_school', 'city_fire', 'city_post', 'city_hospital', 'city_guard', 'city_farm', 'city_bakery', 'city_shop', 'city_restaurant'] as const;
+      const placesOf = kinds.map((kind, i) => ({ uid: `city-${i + 10}`, kind }));
+      const t = atLevel(4, crowd(10));
+      expect(staff(t, placesOf, () => true)).toBe(true);
+      const order = ['city_restaurant', 'city_shop', 'city_bakery', 'city_farm', 'city_guard', 'city_hospital', 'city_post', 'city_fire', 'city_school', 'city_theatre'];
+      order.forEach((kind, i) => expect(placesOf.find((p) => p.uid === t.residents[i].job)?.kind).toBe(kind));
+      const few = atLevel(4, crowd(3));
+      staff(few, placesOf, () => true);
+      expect(few.residents.map((r) => placesOf.find((p) => p.uid === r.job)?.kind)).toEqual(['city_restaurant', 'city_shop', 'city_bakery']);
+    });
+    it('a decor piece is no place of work', () => {
+      const t = atLevel(1, crowd(2));
+      expect(staff(t, [{ uid: 'city-7', kind: 'city_bench' }, { uid: 'city-8', kind: 'city_monument' }], () => true)).toBe(false);
+      expect(t.residents.every((r) => r.job === null)).toBe(true);
+    });
+  });
+
+  describe('soldiers and the barracks', () => {
+    it('a barracks keeps 3 soldiers, one more at level 1; faster blows from level 2', () => {
+      expect(soldiersOf({ level: 0 })).toBe(CITY.soldiers);
+      expect(soldiersOf({ level: 1 })).toBe(CITY.soldiers + 1);
+      expect(soldiersOf({ level: 2 })).toBe(CITY.soldiers + 1);
+      expect(soldierEvery({ level: 0 })).toBe(CITY.soldierEvery);
+      expect(soldierEvery({ level: 1 })).toBe(CITY.soldierEvery);
+      expect(soldierEvery({ level: 2 })).toBe(CITY.soldierFast);
+      expect(CITY.soldierFast).toBeLessThan(CITY.soldierEvery);
+    });
+    it('a soldier win puts coins into the box, never over the jar', () => {
+      const b = objOf('city_barracks');
+      expect(soldierWin(b)).toBe(CITY.guardCoins);
+      expect(b.jar).toBe(CITY.guardCoins);
+      b.jar = CITY.jar - 1;
+      expect(soldierWin(b)).toBe(1);
+      expect(b.jar).toBe(CITY.jar);
+      expect(soldierWin(b)).toBe(0);
+      expect(b.jar).toBe(CITY.jar);
+    });
+    it('only a barracks gets a soldier win', () => {
+      for (const k of ['city_guard', 'city_house', 'city_post', 'city_hall'] as const) {
+        const o = objOf(k);
+        expect(soldierWin(o)).toBe(0);
+        expect(o.jar).toBe(0);
+      }
+    });
+    it('a barracks can be bettered twice, like a tower', () => {
+      expect(canUpgrade(objOf('city_barracks', { level: 0 }))).toBe(true);
+      expect(canUpgrade(objOf('city_barracks', { level: 1 }))).toBe(true);
+      expect(canUpgrade(objOf('city_barracks', { level: UPGRADES.length }))).toBe(false);
+      expect(canUpgrade(objOf('city_post'))).toBe(false);
+      expect(canUpgrade(objOf('city_theatre'))).toBe(false);
+    });
+  });
+
+  describe('the theatre', () => {
+    it('cheers the town once a day', () => {
+      const th = objOf('city_theatre');
+      expect(showCheers(th, 3)).toBe(true);
+      expect(th.day).toBe(4);
+      expect(showCheers(th, 3)).toBe(false);
+      expect(showCheers(th, 4)).toBe(true);
+      expect(th.day).toBe(5);
+    });
+    it('a new theatre (day 0) cheers on the first day; a later day catches up', () => {
+      expect(showCheers(objOf('city_theatre'), 0)).toBe(true);
+      const late = objOf('city_theatre', { day: 2 });
+      expect(showCheers(late, 10)).toBe(true);
+      expect(late.day).toBe(11);
+    });
+    it('same day-due rule as the fountain', () => {
+      for (const day of [0, 1, 5]) for (const due of [0, 1, 5, 6]) {
+        const a = objOf('city_theatre', { day: due });
+        const b = objOf('city_fountain', { day: due });
+        expect(showCheers(a, day)).toBe(fountainCheers(b, day));
+        expect(a.day).toBe(b.day);
+      }
+    });
+    it('only a theatre', () => {
+      for (const k of ['city_fountain', 'city_post', 'city_house'] as const) {
+        const o = objOf(k);
+        expect(showCheers(o, 5)).toBe(false);
+        expect(o.day).toBe(0);
+      }
+    });
+  });
+
+  describe('the train', () => {
+    const standing = (id: number, hall: string | null = `city-${id}`): Town => ({ ...freshTown(id), hall });
+    it('goes to the next town in turn whose hall stands', () => {
+      const s = freshCity();
+      s.towns.push(standing(1), standing(2), standing(3));
+      expect(trainTo(s, s.towns[0], () => true)).toBe(s.towns[1]);
+      expect(trainTo(s, s.towns[1], () => true)).toBe(s.towns[2]);
+    });
+    it('wraps round with three', () => {
+      const s = freshCity();
+      s.towns.push(standing(1), standing(2), standing(3));
+      expect(trainTo(s, s.towns[2], () => true)).toBe(s.towns[0]);
+    });
+    it('with two towns it goes there and back', () => {
+      const s = freshCity();
+      s.towns.push(standing(1), standing(2));
+      expect(trainTo(s, s.towns[0], () => true)).toBe(s.towns[1]);
+      expect(trainTo(s, s.towns[1], () => true)).toBe(s.towns[0]);
+    });
+    it('null with no other town', () => {
+      const s = freshCity();
+      s.towns.push(standing(1));
+      expect(trainTo(s, s.towns[0], () => true)).toBeNull();
+    });
+    it('skips a town whose hall is packed or not standing', () => {
+      const s = freshCity();
+      s.towns.push(standing(1), standing(2, null), standing(3));
+      expect(trainTo(s, s.towns[0], () => true)).toBe(s.towns[2]);
+      s.towns[1].hall = 'city-2';
+      expect(trainTo(s, s.towns[0], (t) => t.id !== 2)).toBe(s.towns[2]);
+      expect(trainTo(s, s.towns[0], (t) => t.id === 1)).toBeNull();
+    });
+  });
+
+  describe('the school thanks', () => {
+    it('the bonus is added to the coins and to earned', () => {
+      const mk = () => ({ w: wallet(), t: { ...freshTown(1), wished: 1 } as Town });
+      const wish = { id: 1, who: 1, kind: 'bring' as const, what: 'apple', goal: 1, have: 1 };
+      const a = mk();
+      a.t.wishes = [{ ...wish }];
+      const plain = grant(a.w, a.t, a.t.wishes[0])!;
+      const b = mk();
+      b.t.wishes = [{ ...wish }];
+      const bonus = grant(b.w, b.t, b.t.wishes[0], CITY.schoolCoins)!;
+      expect(bonus.coins).toBe(plain.coins + CITY.schoolCoins);
+      expect(b.w.coins).toBe(plain.coins + CITY.schoolCoins);
+      expect(b.w.city.earned).toBe(b.w.coins);
+      expect(a.w.city.earned).toBe(a.w.coins);
+    });
+  });
+
+  describe('normalCity', () => {
+    const raw = (over: Record<string, unknown> = {}) => ({ unlocked: true, halls: 1, ...over }) as unknown;
+    const withHouse = { 'city-1': { uid: 'city-1', kind: 'city_house' } };
+    it('keeps counts.waves, level 4 and a barracks jar; unknown kinds and a level above 4 are cut', () => {
+      const c = normalCity(raw({
+        counts: { waves: 3, watered: 2 },
+        objects: { ...withHouse, 'city-2': { uid: 'city-2', kind: 'city_barracks', jar: 30 }, 'city-3': { uid: 'city-3', kind: 'city_wat', jar: 5 } },
+        towns: [{ level: 9 }],
+      }));
+      expect(c.counts).toEqual({ watered: 2, harvests: 0, cooked: 0, waves: 3 });
+      expect(c.objects['city-2'].jar).toBe(30);
+      expect(c.objects['city-3']).toBeUndefined();
+      expect(c.towns[0].level).toBe(4);
+    });
+    it('a jar is kept for coin-holders only and never above the cap', () => {
+      const c = normalCity(raw({ objects: { 'city-2': { uid: 'city-2', kind: 'city_barracks', jar: 9999 }, 'city-3': { uid: 'city-3', kind: 'city_post', jar: 7 } } }));
+      expect(c.objects['city-2'].jar).toBe(CITY.jar);
+      expect(c.objects['city-3'].jar).toBe(0);
+    });
+    it('keeps up to 20 residents and drops the rest', () => {
+      const residents = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, home: 'city-1', look: 0, hunger: 10, meal: null, job: null }));
+      const c = normalCity(raw({ objects: withHouse, towns: [{ level: 4, residents }] }));
+      expect(c.towns[0].residents).toHaveLength(20);
+    });
+    it('a new kind opened by a deed is kept open', () => {
+      const c = normalCity(raw({ open: ['city_post', 'city_bench', 'bogus'] }));
+      expect(c.open).toEqual(expect.arrayContaining([...CITY_OPEN, 'city_post', 'city_bench']));
+      expect(c.open).not.toContain('bogus');
+    });
+    it('a save without counts.waves gets 0', () => {
+      expect(normalCity(raw({ counts: { watered: 1 } })).counts.waves).toBe(0);
     });
   });
 });

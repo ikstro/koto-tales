@@ -3,6 +3,7 @@ import * as updates from './whatsNew';
 import { freshSave } from '../systems/save';
 import { contentsOf, plural, wayFrom, type Places, type Row, type Section } from './contents';
 import { BUILDINGS, KIT_ORDER } from './buildings';
+import { freshTown } from './city';
 import { TALES } from './tales';
 
 const PLACES: Places = {
@@ -134,15 +135,15 @@ describe('contents: what is new', () => {
   it('lists the latest updates newest first; a new game has seen them all', () => {
     const s = contentsOf(freshSave(), PLACES)[0];
     expect(s.id).toBe('new');
-    expect(s.rows[0].key).toBe('new-city3');
-    expect(s.rows.at(-1)!.key).toBe('new-city2');
+    expect(s.rows[0].key).toBe('new-city5');
+    expect(s.rows.at(-1)!.key).toBe('new-city4');
     expect(s.rows.every((r) => r.state === 'have' && r.line && r.status.startsWith('Оновлення'))).toBe(true);
   });
   it('an old save: what it has not seen yet is under way', () => {
     const s = contentsOf({ ...freshSave(), whatsNew: 3 }, PLACES)[0];
-    expect(row([s], 'new-city2').state).toBe('now');
-    expect(row([s], 'new-city2').status).toMatch(/^Оновлення 10 · ще не дивилися/);
-    expect(row([s], 'new-city3').state).toBe('now');
+    expect(row([s], 'new-city4').state).toBe('now');
+    expect(row([s], 'new-city4').status).toMatch(/^Оновлення 12 · ще не дивилися/);
+    expect(row([s], 'new-city5').state).toBe('now');
   });
 });
 
@@ -159,5 +160,26 @@ describe('contents: the book of recipes', () => {
     const dish = row(contentsOf(save, PLACES), 'r-borscht');
     expect(dish.state).toBe('have');
     expect(dish.status).toContain('3');
+  });
+
+  it('the towns: one row a hall, from the first set to a town at the top level', () => {
+    const save = freshSave();
+    expect(row(contentsOf(save, PLACES), 'town-0').state).toBe('later');
+    expect(row(contentsOf(save, PLACES), 'town-1').status).toBe('Як отримати: друга ратуша приходить, коли одне з міст стає рівня 2');
+    // the first hall is in the box, not put up yet
+    save.city.unlocked = true;
+    save.city.halls = 1;
+    expect(row(contentsOf(save, PLACES), 'town-0')).toMatchObject({ state: 'now', status: 'Ратуша вже у скриньці: постав її, де хочеш' });
+    // put up and grown to the top: the second hall waits in the box, the third town is ahead
+    save.city.towns = [{ ...freshTown(1), hall: 'city-1', level: 4, joy: 3, residents: [] }];
+    save.city.halls = 2;
+    const s = contentsOf(save, PLACES);
+    expect(row(s, 'town-0')).toMatchObject({ state: 'have', status: 'Рівень 4 з 4 · мешканців 0 з 20 · радість 3 з 8 · повне кільце — свято міста' });
+    expect(row(s, 'town-0').about).toContain('їжа, вода, світло і розваги');
+    expect(row(s, 'town-1').state).toBe('now');
+    expect(row(s, 'town-2').state).toBe('later');
+    // the hall packed away: the town sleeps
+    save.city.packed = ['city-1'];
+    expect(row(contentsOf(save, PLACES), 'town-0').status).toContain('місто спить');
   });
 });
