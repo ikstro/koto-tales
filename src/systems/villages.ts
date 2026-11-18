@@ -388,7 +388,8 @@ function clearItems(ctx: Ctx, s: Shown): void {
 
 /** Things to gather are marks on the map; the nearest one points the way. */
 function markItems(ctx: Ctx, s: Shown): void {
-  const p = ctx.player.pos;
+  // before the heroes wake (the title) there is no hero yet: the nearest to the square points the way
+  const p = ctx.player?.pos ?? s.centre;
   let near: Item | null = null;
   for (const it of s.items) if (!near || it.pos.distanceToSquared(p) < near.pos.distanceToSquared(p)) near = it;
   for (const it of s.items) setMapMarker(it.key, { pos: it.pos, icon: s.card.item, pointer: it === near });
