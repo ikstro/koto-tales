@@ -1191,7 +1191,7 @@ function showCrew(ctx: Ctx, dt: number): void {
       model.play(action);
       crewAction.set(model, action);
     }
-    at(s, job === 'cook' ? RESTAURANT.cook : (SPOT[s.card.id]?.worker ?? [0, 0, 0]), model.root.position);
+    at(s, job === 'cook' ? RESTAURANT.cook : job === 'actor' && show <= 0 ? BIG2.city_theatre.wait : (SPOT[s.card.id]?.worker ?? [0, 0, 0]), model.root.position);
     model.root.rotation.y = job === 'guard' ? (guardYaw.get(o.uid) ?? 0) : 0;
     model.root.visible = true;
     model.update(dt, 0);

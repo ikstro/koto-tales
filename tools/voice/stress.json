@@ -2,7 +2,7 @@
   "_note": "Words the stress marker (autostress.py) cannot tell, and words it gets wrong; these win over it. Mark the stressed vowel with a combining acute (Пу́пся) or an apostrophe after it (Пу'пся). Inflected forms are separate entries. 'lines' gives words for one line only (a homograph that means something else there). After мене/тебе/себе a preposition moves the stress to the first syllable by itself (до ме́не). 'words' and 'lines' serve the HolosTTS speakers. 'azure': { lineId: [words] } — the only words the Azure speakers (narrator, Пупся) get a hint for; they are sent plain text otherwise. After editing: npm run voice (only lines with changed words are re-voiced).",
   "method": "ipa",
   "words": [
-    "прила́вку",
+    "вогня́ний", "прила́вку",
     "за́тишно",
     "Льо́ша",
     "Соломі́я",

@@ -58,9 +58,9 @@ export const BIG2 = {
   city_school: { worker: [0, 0.1, 0.24] },
   /** The fireman on the free row, right of the engine's gate. */
   city_fire: { worker: [0.85, 0.03, 0.72] },
-  /** The actor on the stage; four cushions before the stage for those who watch. */
-  city_theatre: { worker: [0, 0.45, -0.2], seats: [[-1.2, 0.05, 1.05], [-0.4, 0.05, 1.05], [0.4, 0.05, 1.05], [1.2, 0.05, 1.05]] },
-} as const satisfies Record<string, { worker?: P3; board?: P3; seats?: readonly P3[] }>;
+  /** The actor on the stage while a show is on, by the stage's corner otherwise (the curtains are shut); four cushions before the stage for those who watch. */
+  city_theatre: { worker: [0, 0.45, -0.2], wait: [-1.78, 0.03, 1.0], seats: [[-1.2, 0.05, 1.05], [-0.4, 0.05, 1.05], [0.4, 0.05, 1.05], [1.2, 0.05, 1.05]] },
+} as const satisfies Record<string, { worker?: P3; wait?: P3; board?: P3; seats?: readonly P3[] }>;
 
 // ─── shared bits ────────────────────────────────────────────────────────────
 
