@@ -355,6 +355,19 @@ export function claimHall(s: CitySave, uid: string, x: number, z: number): Town 
 export const hallFits = (s: CitySave, uid: string | null, x: number, z: number): boolean =>
   s.towns.every((t) => t.hall === null || t.hall === uid || Math.hypot(t.x - x, t.z - z) >= CITY.apart);
 
+/**
+ * Which hall from the box goes up at (x, z): on the ground of a town whose hall is packed, that town's own hall (it wakes
+ * there); elsewhere a hall never put up yet when the box has one (a new town begins, no town is moved); otherwise the
+ * first packed hall (its town moves here). `inBox`: halls in the kit box. Null: a hall that has never stood.
+ */
+export function hallToRaise(s: CitySave, inBox: number, x: number, z: number): string | null {
+  const packed = s.packed.filter((uid) => s.objects[uid]?.kind === 'city_hall');
+  const here = townAt(s, x, z);
+  if (here?.hall && packed.includes(here.hall)) return here.hall;
+  if (inBox > packed.length) return null;
+  return packed[0] ?? null;
+}
+
 /** Halls the child may have been given: one; a second once a town is of level 2; a third once a town is of level 3. */
 export const hallsAllowed = (s: CitySave): number =>
   s.unlocked ? Math.min(CITY.towns, 1 + (s.towns.some((t) => t.level >= 2) ? 1 : 0) + (s.towns.some((t) => t.level >= 3) ? 1 : 0)) : 0;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { claimHall, hallFits, isCity, newCityObject, townAt, type CityThing, type Town } from '../content/city';
+import { claimHall, hallFits, hallToRaise, isCity, newCityObject, townAt, type CityThing, type Town } from '../content/city';
 import type { LineId } from '../content/lines';
 import type { IWorld } from '../contracts';
 import { overlapsBlock } from '../actors/physics';
@@ -486,8 +486,9 @@ function findSpotNow(ctx: Ctx): void {
   }
   // a hall begins a town of its own: not on another town's ground or next to it
   if (spot && card.id === 'city_hall') {
-    const again = ctx.save.city.packed.find((uid) => ctx.save.city.objects[uid]?.kind === 'city_hall') ?? null;
-    if (!hallFits(ctx.save.city, again, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2)) {
+    const x = spot.x + card.size[0] / 2;
+    const z = spot.z + card.size[1] / 2;
+    if (!hallFits(ctx.save.city, hallToRaise(ctx.save.city, ctx.save.kit.city_hall ?? 0, x, z), x, z)) {
       spot = null;
       noSpot = 'city_hall_close';
     }
@@ -551,7 +552,9 @@ function place(ctx: Ctx): void {
   } else {
     const rec: PlacedBuilding = { id: card.id, x: spot.x, y: spot.y, z: spot.z, rot: spot.rot };
     if (isCity(card.id)) {
-      const index = ctx.save.city.packed.findIndex(uid => ctx.save.city.objects[uid]?.kind === card.id);
+      // a hall goes up as the one whose town sleeps here, if any (hallToRaise)
+      const want = card.id === 'city_hall' ? hallToRaise(ctx.save.city, ctx.save.kit.city_hall ?? 0, spot.x + card.size[0] / 2, spot.z + card.size[1] / 2) : undefined;
+      const index = card.id === 'city_hall' ? (want ? ctx.save.city.packed.indexOf(want) : -1) : ctx.save.city.packed.findIndex(uid => ctx.save.city.objects[uid]?.kind === card.id);
       if (index >= 0) rec.uid = ctx.save.city.packed.splice(index, 1)[0];
       else rec.uid = newCityObject(ctx.save.city, card.id as CityThing).uid;
       // the town is where its hall stands
