@@ -15,7 +15,7 @@ import { B } from '../world/blocks';
 
 let view: RoadView | null = null;
 let town: Town | null = null;
-/** The town's hall stands: its road may be laid and lifted. */
+/** The party is on a town's ground (its hall standing or packed): its road may be laid and lifted. */
 let open = false;
 let tiles = new Set<number>();
 let wet: ReadonlySet<number> = new Set();
@@ -35,7 +35,7 @@ export function initTownRoads(ctx: Ctx): void {
   view.visible = false;
 }
 
-/** The town whose roads are shown (the one the party is in), or none; `canLay`: its hall stands, so the road may be laid. */
+/** The town whose roads are shown (the one the party is in), or none; `canLay`: the road may be laid and lifted there. */
 export function useRoads(ctx: Ctx, t: Town | null, canLay: boolean): void {
   open = canLay && !!t;
   if (t === town) return;

@@ -284,7 +284,8 @@ function rebuild(ctx: Ctx): void {
   spots.clear();
   sites = standingWhere((c) => isCity(c.id)).filter((s) => Math.hypot(s.centre.x - t.x, s.centre.z - t.z) <= CITY.radius + 4);
   awake = !!t.hall && sites.some((s) => s.rec.uid === t.hall);
-  useRoads(ctx, t, awake);
+  // the road may be laid and lifted on the town's ground even while its hall sleeps in the box
+  useRoads(ctx, t, true);
   const tiles = roadTiles();
   const list: RoadSite[] = sites.map((s) => {
     const o = object(ctx, s);

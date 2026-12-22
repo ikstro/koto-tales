@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BAKERY_GIFT, CITY, CITY_KINDS, CITY_MOST, CITY_PRICES, CITY_OPEN, DECOR, isDecor, houseNeed, showCheers, soldierEvery, soldierWin, soldiersOf, trainTo, FARM_BASKET, JOBS, LEVELS, PRODUCT_PRICES, SELL_PRICES, UPGRADES, advanceJob, arrive, buyProduct, canUpgrade, cheer, claimHall,
-  collectJar, dishCount, finishMeal, flagOf, fountainCheers, freshCity, grantHall, hallFits, hallsAllowed, moveIn, freshTown, giftReady, guardWin, levelOf, mealPrice, nextDish, normalCity, pantrySize, places,
+  collectJar, dishCount, hallToRaise, finishMeal, flagOf, fountainCheers, freshCity, grantHall, hallFits, hallsAllowed, moveIn, freshTown, giftReady, guardWin, levelOf, mealPrice, nextDish, normalCity, pantrySize, places,
   reserveMeal, seats, sell, spend, staff, startJob, stockCount, takeGift, takesNewcomer, townAt, transfer, upgrade, upgradeCity30, upgradeCity31, workerOf,
   type CityKind, type CityObject, type CityThing, type Resident, type Stock, type Town, type Wallet,
 } from './city';
@@ -1135,7 +1135,6 @@ describe('town: step 2', () => {
 
 describe('town: several towns', () => {
   const hallObj = (uid: string): CityObject => ({ uid, kind: 'city_hall', level: 0, stock: {}, job: null, jar: 0, day: 0 });
-  void hallObj;
   const withTowns = (...towns: Town[]) => {
     const s = freshCity();
     s.unlocked = true;
@@ -1197,6 +1196,29 @@ describe('town: several towns', () => {
     it('a town with hall null does not count', () => {
       const s = withTowns(at(1, null, 0, 0));
       expect(hallFits(s, null, 1, 1)).toBe(true);
+    });
+  });
+
+  describe('hallToRaise', () => {
+    const packedHalls = (s: ReturnType<typeof withTowns>, ...uids: string[]) => {
+      for (const uid of uids) s.objects[uid] = hallObj(uid);
+      s.packed.push(...uids);
+      return s;
+    };
+    it('on a sleeping town ground, its own hall wakes it (not the first one in the box)', () => {
+      const s = packedHalls(withTowns(at(1, 'city-1', 0, 0), at(2, 'city-2', 200, 0)), 'city-1', 'city-2');
+      expect(hallToRaise(s, 2, 203, 4)).toBe('city-2');
+      expect(hallFits(s, 'city-2', 203, 4)).toBe(true);
+      // the old way picked city-1, and town 2's own ground said «a town is already here»
+      expect(hallFits(s, 'city-1', 203, 4)).toBe(false);
+    });
+    it('away from sleeping towns, a hall never put up begins a new town before a packed one moves', () => {
+      const s = packedHalls(withTowns(at(1, 'city-1', 0, 0)), 'city-1');
+      expect(hallToRaise(s, 2, 400, 0)).toBe(null);
+      expect(hallToRaise(s, 1, 400, 0)).toBe('city-1');
+    });
+    it('with no packed hall, a new one', () => {
+      expect(hallToRaise(withTowns(at(1, 'city-1', 0, 0)), 1, 400, 0)).toBe(null);
     });
   });
 
