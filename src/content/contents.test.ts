@@ -99,20 +99,22 @@ describe('contents: everything in the game, for the parents', () => {
     expect(row(s, 't-treasure').status).toBe('Чекає завершення повтору: крок 2 з 2');
   });
 
-  it('both giants are always listed, each with its own wins', () => {
+  it('every giant is always listed, each with its own wins', () => {
     const fresh = contentsOf(freshSave(), { ...PLACES, boss: [100, 100] });
     expect(row(fresh, 'boss-eater').state).toBe('now');
     expect(row(fresh, 'boss-eater').status).toBe('Де: на південному сході, ~140 блоків від дому');
     expect(row(fresh, 'boss-nessie').state).toBe('later');
-    expect(row(fresh, 'boss-nessie').status).toBe('Як: може прийти замість Пожирача, коли того переможуть');
+    expect(row(fresh, 'boss-nessie').status).toBe('Як: приходить після Веріті');
+    expect(row(fresh, 'boss-verity').state).toBe('later');
+    expect(row(fresh, 'boss-verity').status).toBe('Як: приходить після Пожирача або Шелохмаського чудовиська');
     expect(row(fresh, 'next-boss-eater').jump).toBe('world');
 
     // the land-eater beaten once, then the lake monster came
     const save = freshSave();
-    save.boss = { ...save.boss, kind: 'nessie', levels: { eater: 1, nessie: 2 }, defeatedDay: null };
+    save.boss = { ...save.boss, kind: 'nessie', levels: { eater: 1, nessie: 2, verity: 1 }, defeatedDay: null };
     const s = contentsOf(save, PLACES);
     expect(row(s, 'boss-eater').state).toBe('have');
-    expect(row(s, 'boss-eater').status).toBe('Переможено: 1. Як: може прийти замість Шелохмаського чудовиська, коли того переможуть');
+    expect(row(s, 'boss-eater').status).toBe('Переможено: 1. Як: приходить після Веріті');
     expect(row(s, 'boss-nessie').state).toBe('now');
     expect(row(s, 'boss-nessie').line).toBe('guide_nessie');
   });
@@ -135,15 +137,15 @@ describe('contents: what is new', () => {
   it('lists the latest updates newest first; a new game has seen them all', () => {
     const s = contentsOf(freshSave(), PLACES)[0];
     expect(s.id).toBe('new');
-    expect(s.rows[0].key).toBe('new-city5');
-    expect(s.rows.at(-1)!.key).toBe('new-city4');
+    expect(s.rows[0].key).toBe('new-verity');
+    expect(s.rows.at(-1)!.key).toBe('new-city5');
     expect(s.rows.every((r) => r.state === 'have' && r.line && r.status.startsWith('Оновлення'))).toBe(true);
   });
   it('an old save: what it has not seen yet is under way', () => {
     const s = contentsOf({ ...freshSave(), whatsNew: 3 }, PLACES)[0];
-    expect(row([s], 'new-city4').state).toBe('now');
-    expect(row([s], 'new-city4').status).toMatch(/^Оновлення 12 · ще не дивилися/);
     expect(row([s], 'new-city5').state).toBe('now');
+    expect(row([s], 'new-city5').status).toMatch(/^Оновлення 13 · ще не дивилися/);
+    expect(row([s], 'new-verity').state).toBe('now');
   });
 });
 

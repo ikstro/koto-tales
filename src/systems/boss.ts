@@ -15,6 +15,7 @@ import { SEA_LEVEL, type CharacterModel } from '../contracts';
 import { turnTowards, yawOf, type Hero } from '../actors/entities';
 import { placeOnGround } from '../actors/physics';
 import { Kit } from '../assets/parts/kit';
+import { VERITY_BALL_R } from '../assets/parts/verity';
 import type { LineId } from '../content/lines';
 import type { Ctx } from '../core/ctx';
 import { events } from '../core/events';
@@ -24,7 +25,7 @@ import { sfx } from '../voice/sfx';
 import { voice } from '../voice/voice';
 import { B } from '../world/blocks';
 import { hash2 } from '../world/rng';
-import { BOSS, BOSS_KINDS, BossBrain, biteSpot, bossMaxHp, bossScale, lakeSpots, nextBossKind, pickLake, pickSite, shouldReturn, trapped, type BossKind, type GroundAt, type HitResult } from './bossLogic';
+import { BOSS, BOSS_KINDS, BossBrain, biteSpot, bossMaxHp, bossScale, isNightFor, lakeSpots, nextBossKind, pickLake, pickSite, shouldReturn, trapped, type BossKind, type GroundAt, type HitResult } from './bossLogic';
 import { hurtHero } from './combat';
 import { devour, landingSpot, pick, pickedByBoss, playingSpeakers, selectedBuilding, standingWhere } from './kit';
 import { dropCoins } from './pickups';
@@ -81,12 +82,30 @@ const LINES: Record<BossKind, BossLines> = {
     dance: 'nessie_dance',
     guide: 'guide_nessie',
   },
+  verity: {
+    spot: 'verity_spot',
+    roar: 'verity_roar',
+    return: 'verity_return',
+    weak: 'verity_weak',
+    defeated: 'verity_defeated',
+    far: 'pupsia_verity_far',
+    shy: 'pupsia_verity_shy',
+    bait: 'pupsia_verity_lantern',
+    mouth: 'pupsia_verity_mouth',
+    stomp: 'pupsia_verity_slap',
+    dance: 'verity_dance',
+    guide: 'guide_verity',
+  },
 };
+
+/** Веріті's own moments: hit while it is a ball, the ball standing up at night, curling up at dawn. */
+const VERITY_LINES = { ball: 'pupsia_verity_ball', night: 'pupsia_verity_night', morning: 'pupsia_verity_morning' } as const satisfies Record<string, LineId>;
 
 /** The scene's own colours: the defeat dust and the stomp's rings. */
 const SCENE: Record<BossKind, { dust: number; ringA: number; ringB: number }> = {
   eater: { dust: 0x50565f, ringA: 0xb08a5a, ringB: 0xffa040 },
   nessie: { dust: 0x4a9683, ringA: 0x6fc9e0, ringB: 0xbfeef7 },
+  verity: { dust: 0xf2c230, ringA: 0xffd85a, ringB: 0xfff1c9 },
 };
 
 // ─── each model's own measures (model units, before the level scale) ────────
@@ -138,6 +157,18 @@ const MEASURES: Record<BossKind, Measures> = {
     sinkStep: 0.55,
     pitchStep: 0.16,
   },
+  verity: {
+    mouth: [0, 7.3, 0.9],
+    mouthR: 0.95,
+    headR: 1.5,
+    // legs and torso; the head is asked through the `bossMouth` node. The ball fits inside too.
+    boxes: [[1.75, 0, 6.4, 1.75]],
+    pushZ: 0.2,
+    pushR: 1.8,
+    biteAt: 0,
+    // its long arms slam the ground in front of it
+    stompZ: 2.2,
+  },
 };
 
 /** Ground the wasteland's lair leaves alone. */
@@ -166,6 +197,13 @@ export class Boss {
   readonly measures: Measures;
   /** A swimming giant rides low in its lake. */
   readonly water: boolean;
+  /** Веріті: a ball by day, a giant by night. `night` is what it is now; `formK` eases 0 ball … 1 giant. */
+  readonly nightOnly: boolean;
+  night = true;
+  private formK = 1;
+  private ball: THREE.Object3D | null;
+  private roll: THREE.Object3D | null;
+  private figure: THREE.Object3D[];
   yaw = 0;
   speed = 0;
   /** Where it strolls to next, and when it picks another spot. */
@@ -205,6 +243,9 @@ export class Boss {
     this.level = level;
     this.scale = bossScale(level);
     this.water = BOSS_KINDS[kind].water;
+    this.nightOnly = !!BOSS_KINDS[kind].nightOnly;
+    this.night = !this.nightOnly || isNightFor(ctx.clock.daylight);
+    this.formK = this.night ? 1 : 0;
     this.measures = MEASURES[kind];
     const gy = this.water ? SEA_LEVEL : ctx.world.groundHeight(site[0], site[1]);
     this.site = new THREE.Vector3(site[0] + 0.5, gy, site[1] + 0.5);
@@ -222,6 +263,9 @@ export class Boss {
     this.neck = root.getObjectByName('head') ?? null;
     this.mouthNode = root.getObjectByName('bossMouth') ?? null;
     this.cracks = [1, 2, 3].map((i) => root.getObjectByName(`crack${i}`)).filter((o): o is THREE.Object3D => !!o);
+    this.ball = root.getObjectByName('verityBall') ?? null;
+    this.roll = root.getObjectByName('verityRoll') ?? null;
+    this.figure = this.ball ? ['legL', 'legR', 'body'].map((n) => root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o) : [];
     this.model.update(0, 0);
     this.sync(0);
     ctx.scene.add(root);
@@ -233,6 +277,11 @@ export class Boss {
 
   get alive(): boolean {
     return this.brain.alive;
+  }
+
+  /** Веріті by day: a harmless ball (no mouth, no stomp, it only rolls). */
+  get isBall(): boolean {
+    return this.nightOnly && !this.night;
   }
 
   get lines(): BossLines {
@@ -301,7 +350,11 @@ export class Boss {
     if (r === 'bounce') {
       ctx.effects.sparkle(at, 0xfff1a8);
       ctx.effects.poof(at, 0x9aa0a8, 4);
-      sfx.play('clink', { pitch: 0.92 + Math.random() * 0.16 });
+      // Веріті's ball only giggles and bounces
+      if (this.isBall) {
+        sfx.play('giggle', { pitch: 0.9 + Math.random() * 0.2 });
+        this.flare = 1;
+      } else sfx.play('clink', { pitch: 0.92 + Math.random() * 0.16 });
       // a bounce reminds of the stone, a shot at the closed mouth reminds to wait for it (pacing.ts)
       armourHint(this);
     } else {
@@ -347,10 +400,28 @@ export class Boss {
     const open = this.brain.mouthOpen ? 1 : this.chomp > 0 ? 0.45 : dancing ? Math.abs(beat) * 0.3 : 0;
     this.jawK += (open - this.jawK) * (1 - Math.exp(-dt * (open > this.jawK ? 12 : 6)));
     if (dt === 0) this.jawK = open;
-    if (this.jaw) this.jaw.rotation.x = this.jawK * 1.2;
+    // Веріті's grin opens less: its jaw is hinged far back, so a little drops it a long way
+    if (this.jaw) this.jaw.rotation.x = this.jawK * (this.nightOnly ? 0.55 : 1.2);
     if (this.ember) this.ember.visible = this.jawK > 0.3;
     this.flare = Math.max(0, this.flare - dt * 1.6);
     if (this.eyes) this.eyes.scale.setScalar(1 + this.flare * 0.55 + (this.brain.mouthOpen ? 0.2 : 0));
+    // Веріті: the ball shrinks as the tall figure grows out of it (and back at dawn); the ball rolls as it goes
+    if (this.ball) {
+      const want = this.night ? 1 : 0;
+      this.formK = dt === 0 ? want : this.formK + Math.sign(want - this.formK) * Math.min(Math.abs(want - this.formK), dt / 1.2);
+      const k = this.formK * this.formK * (3 - 2 * this.formK);
+      const fig = Math.max(0.001, k);
+      for (const o of this.figure) {
+        // the animator set this frame's pose from rest; the hips come down with the figure, so it grows from the ground
+        o.scale.setScalar(fig);
+        o.position.y *= fig;
+        o.visible = k > 0.02;
+      }
+      const bk = Math.max(0.001, 1 - k);
+      this.ball.scale.setScalar(bk * (1 + Math.sin(Math.PI * k) * 0.25));
+      this.ball.visible = k < 0.98;
+      if (this.roll && dt > 0) this.roll.rotation.x += (this.speed * dt) / (0.0001 + VERITY_BALL_R);
+    }
     const n = this.alive ? this.brain.baits.length : 3;
     if (n !== this.shownCracks) {
       this.shownCracks = n;
@@ -372,7 +443,7 @@ function stompRing(ctx: Ctx, kind: BossKind, level: number, radius: number): THR
   g.visible = false;
   const kit = new Kit(`bossStomp${kind}${level}`, ctx.skin);
   const p = kit.part('ring', g);
-  const glow = { c: kind === 'nessie' ? '#5fd3ff' : '#ff9a2e', glow: true };
+  const glow = { c: kind === 'nessie' ? '#5fd3ff' : kind === 'verity' ? '#ffd23a' : '#ff9a2e', glow: true };
   const n = 34;
   let prev: [number, number, number] | null = null;
   let first: [number, number, number] | null = null;
@@ -411,7 +482,7 @@ function stompRing(ctx: Ctx, kind: BossKind, level: number, radius: number): THR
 
 let boss: Boss | null = null;
 /** Ground still to be eaten (a returning boss eats its new lair over a few frames). */
-let eatQueue: { cols: [number, number][]; i: number; site: [number, number] } | null = null;
+let eatQueue: { cols: [number, number][]; i: number; site: [number, number]; bare: boolean } | null = null;
 /** Eaten blocks growing back after the defeat. */
 let regrow: { list: [number, number, number][]; i: number; t: number; per: number } | null = null;
 let crumble: Crumble | null = null;
@@ -437,7 +508,10 @@ function hint(line: LineId): void {
 /** The armour or the mouth hint, whichever fits now, unless it was said a moment ago. */
 function armourHint(b: Boss): void {
   if (!b.alive) return;
-  if (b.brain.armored) {
+  // Веріті by day: a ball nothing can hurt; wait for the night (the lanterns may go up already)
+  if (b.isBall) {
+    if (session.hints.stone()) hint(VERITY_LINES.ball);
+  } else if (b.brain.armored) {
     if (session.hints.stone()) hint(b.lines.shy);
   } else if (session.hints.mouth()) hint(b.lines.mouth);
 }
@@ -464,7 +538,7 @@ function nearChess(ctx: Ctx, [x, z]: [number, number]): boolean {
   return !!k && Math.hypot(k.x - x, k.z - z) < VILLAGE_KEEP;
 }
 
-function chooseSite(ctx: Ctx, level: number): [number, number] {
+function chooseSite(ctx: Ctx, level: number, kind: BossKind = 'eater'): [number, number] {
   const { world } = ctx;
   const home = ctx.house ? ctx.house.centre : new THREE.Vector3();
   const wet = (x: number, z: number) => world.isWater(x, world.groundHeight(x, z), z);
@@ -481,7 +555,8 @@ function chooseSite(ctx: Ctx, level: number): [number, number] {
     // lighthouses keep their shore and villages their land: the lair stays well away
     return n <= 1 && !(world.lighthousesNear?.(x, z, 48) ?? []).some((l) => Math.hypot(l.x + 1.5 - x, l.z + 1.5 - z) < 48) && !nearVillage(ctx, [x, z]);
   };
-  const [x, z] = pickSite(world.seed, level, home, good);
+  // Веріті's glade is looked for along its own directions, so it does not land where the Eater was
+  const [x, z] = pickSite(kind === 'verity' ? world.seed ^ 0x7e71 : world.seed, level, home, good);
   const spot = world.findSpawn(x, z);
   const d = Math.hypot(spot.x - home.x, spot.z - home.z);
   return d >= BOSS.siteMin && d <= BOSS.siteMax ? [Math.floor(spot.x), Math.floor(spot.z)] : [x, z];
@@ -587,8 +662,11 @@ function zoneColumns(site: [number, number]): [number, number][] {
   return cols.map(([x, z]) => [x, z]);
 }
 
-/** Grass → bare grey cobble (the skin's grey stone), with a few pits one step deep; a ragged edge. */
-function eatColumn(ctx: Ctx, site: [number, number], x: number, z: number): void {
+/**
+ * Grass → bare grey cobble (the skin's grey stone), with a few pits one step deep; a ragged edge.
+ * `bare` false (Веріті's glade): only the trees go, so the giant is seen; the grass stays.
+ */
+function eatColumn(ctx: Ctx, site: [number, number], x: number, z: number, bare = true): void {
   const { world } = ctx;
   const d = Math.hypot(x - site[0], z - site[1]);
   const h = hash2(world.seed ^ 0xea7, x, z);
@@ -600,7 +678,7 @@ function eatColumn(ctx: Ctx, site: [number, number], x: number, z: number): void
     if (id !== B.AIR) world.setBlock(x, g - 1, z, B.AIR);
     g--;
   }
-  if (g <= 2 || world.isWater(x, g, z)) return;
+  if (!bare || g <= 2 || world.isWater(x, g, z)) return;
   if (!EATABLE.has(world.getBlock(x, g - 1, z))) return;
   const r = ((h >>> 8) & 1023) / 1023;
   if (d < edge - 3 && d > 5 && r < 0.07) {
@@ -655,9 +733,9 @@ function groundChanged(cols: Iterable<[number, number]>): void {
   }
 }
 
-function eatNow(ctx: Ctx, site: [number, number]): void {
+function eatNow(ctx: Ctx, site: [number, number], bare = true): void {
   const cols = zoneColumns(site);
-  for (const [x, z] of cols) eatColumn(ctx, site, x, z);
+  for (const [x, z] of cols) eatColumn(ctx, site, x, z, bare);
   groundChanged(cols);
   fillTraps(ctx, site);
 }
@@ -694,8 +772,8 @@ function regrowNow(ctx: Ctx, site: [number, number]): void {
 /** Places the boss from the save (or for the first time), eats its lair and wires the baits. */
 export function initBoss(ctx: Ctx): void {
   const s = (ctx.save.boss ??= freshBoss());
-  // ?boss=nessie (test only): the lake monster is up instead
-  if (ctx.params.boss === 'nessie') s.kind = 'nessie';
+  // ?boss=nessie|verity (test only): that giant is up instead
+  if (ctx.params.boss === 'nessie' || ctx.params.boss === 'verity') s.kind = ctx.params.boss;
   ctx.boss = null;
   events.on('block:placed', ({ x, y, z, id }) => {
     if (id === B.LANTERN) onLantern(ctx, x, y, z);
@@ -726,7 +804,7 @@ function spawn(ctx: Ctx, atStart: boolean): void {
   const water = BOSS_KINDS[kind].water;
   // no lair yet, or the world moved under one not eaten yet (a river runs there now)
   const badLair = !water && (!s.site || (!s.eatenAt && (siteWet(ctx, s.site) || nearVillage(ctx, s.site))) || nearChess(ctx, s.site));
-  if (badLair) s.site = chooseSite(ctx, level);
+  if (badLair) s.site = chooseSite(ctx, level, kind);
   const site = s.site!;
   const tune = tuneOf(ctx);
   const maxHp = bossMaxHp(level, tune.bossHp);
@@ -738,13 +816,15 @@ function spawn(ctx: Ctx, atStart: boolean): void {
   s.baits = brain.baits;
   s.hp = brain.hp;
 
-  // only the Eater eats its lair bare; the lake monster's lake is the world's own
+  // only the Eater eats its lair bare; Веріті's glade only loses its trees (they grow back when it is
+  // beaten, as the wasteland does); the lake monster's lake is the world's own
+  const bare = BOSS_KINDS[kind].bitesGround;
   if (!water) {
     if (s.eatenAt && (s.eatenAt[0] !== site[0] || s.eatenAt[1] !== site[1])) regrowNow(ctx, s.eatenAt);
     if (!s.eatenAt) {
       s.bites = 0;
-      if (atStart) eatNow(ctx, site);
-      else eatQueue = { cols: zoneColumns(site), i: 0, site };
+      if (atStart) eatNow(ctx, site, bare);
+      else eatQueue = { cols: zoneColumns(site), i: 0, site, bare };
       s.eatenAt = [site[0], site[1]];
     } else if (atStart) fillTraps(ctx, site);
   }
@@ -818,15 +898,15 @@ export function updateBoss(ctx: Ctx, dt: number): void {
     ctx.hud.setBoss(null);
     suggest(ctx, false, false);
     if (!crumble && !regrow && shouldReturn(ctx.save.day, s.defeatedDay)) {
-      // either giant may come back, by chance; each one level up from its own last time
-      s.kind = nextBossKind();
+      // the giants take turns (Веріті every other time); each one level up from its own last time
+      s.kind = nextBossKind(s.kind, s.levels);
       s.levels[s.kind] += 1;
       s.site = null;
       s.hp = null;
       s.baits = [];
       s.defeatedDay = null;
       spawn(ctx, false);
-      voice.say(BOSS_KINDS[s.kind].water ? 'nessie_return' : 'boss_return', { priority: 8, interrupt: true });
+      voice.say(LINES[s.kind].return, { priority: 8, interrupt: true });
     }
     return;
   }
@@ -856,6 +936,30 @@ export function updateBoss(ctx: Ctx, dt: number): void {
   const far = playerD > 110;
   b.model.root.visible = !far;
 
+  // Веріті: a ball by day, a giant by night; the change is seen and told by whoever is near
+  if (b.nightOnly) {
+    const night = isNightFor(ctx.clock.daylight);
+    if (night !== b.night) {
+      b.night = night;
+      if (!night) {
+        // dawn: whatever it was doing stops; the wounds and the lanterns stay
+        brain.mouthOpen = false;
+        brain.stompWarn = 0;
+        brain.dance = 0;
+        b.stompRing.visible = false;
+      }
+      if (active && playerD < 70) {
+        b.flare = 1;
+        ctx.effects.poof(b.toWorld(0, 2, 0, tmp), SCENE.verity.dust, 26);
+        ctx.effects.sparkle(b.toWorld(0, 3, 0, tmp), 0xfff1a8);
+        sfx.play('poof', { pitch: night ? 0.7 : 1.3 });
+        voice.say(night ? VERITY_LINES.night : VERITY_LINES.morning, { priority: 7, interrupt: true });
+        if (night) setTimeout(() => voice.say(b.lines.roar, { priority: 3 }), 2600);
+      }
+    }
+  }
+  const ball = b.isBall;
+
   // a fish laid on the lake's shore: the monster takes it at once
   if (active && b.water && brain.armored && BOSS_KINDS[b.kind].bait === 'fish') {
     for (const f of standingWhere((c) => c.id === 'fish')) {
@@ -870,8 +974,8 @@ export function updateBoss(ctx: Ctx, dt: number): void {
   const reach = 3 * b.scale;
   const heard = active && !far && playingSpeakers().some((sp) => Math.hypot(sp.centre.x - b.pos.x, sp.centre.z - b.pos.z) < sp.dance + reach);
 
-  // the rules: mouth, stomp, the dance
-  for (const e of brain.step(dt, stompD / b.scale, BOSS.stompRange, heard)) {
+  // the rules: mouth, stomp, the dance (a ball does none of them)
+  for (const e of ball ? [] : brain.step(dt, stompD / b.scale, BOSS.stompRange, heard)) {
     if (e === 'mouth-open') {
       b.flare = 1;
       if (Math.random() < 0.35 && playerD < 40) {
@@ -907,14 +1011,14 @@ export function updateBoss(ctx: Ctx, dt: number): void {
   let want = 0;
   if (brain.dance > 0) {
     // dancing on the spot
-  } else if (near && nearD < BOSS.sight * b.scale) {
+  } else if (!ball && near && nearD < BOSS.sight * b.scale) {
     b.yaw = turnTowards(b.yaw, yawOf(near.pos.x - b.pos.x, near.pos.z - b.pos.z), dt * 1.1);
   } else if (!busy) {
     b.wanderT -= dt;
     const tx = b.target.x - b.pos.x;
     const tz = b.target.z - b.pos.z;
     if (b.wanderT <= 0 || Math.hypot(tx, tz) < 1.5) {
-      b.wanderT = 6 + Math.random() * 6;
+      b.wanderT = ball ? 3 + Math.random() * 3 : 6 + Math.random() * 6;
       // the lake monster strolls from water to water; the Eater takes any spot
       for (let t = 0; t < 8; t++) {
         const a = Math.random() * Math.PI * 2;
@@ -929,7 +1033,8 @@ export function updateBoss(ctx: Ctx, dt: number): void {
     b.yaw = turnTowards(b.yaw, goal, dt * 0.7);
     let diff = Math.abs(goal - b.yaw) % (Math.PI * 2);
     if (diff > Math.PI) diff = Math.PI * 2 - diff;
-    want = BOSS.roamSpeed * brain.tempo * (diff < 0.6 ? 1 : 0.25);
+    // the ball rolls about briskly; the giants take slow steps
+    want = BOSS.roamSpeed * brain.tempo * (diff < 0.6 ? 1 : 0.25) * (ball ? 2.4 : 1);
   }
   b.speed += (want - b.speed) * (1 - Math.exp(-dt * 2));
   b.pos.x += Math.sin(b.yaw) * b.speed * dt;
@@ -987,7 +1092,7 @@ export function updateBoss(ctx: Ctx, dt: number): void {
     if (!ctx.save.said.includes(guideLineOf(b.kind))) {
       ctx.save.said.push(guideLineOf(b.kind));
       session.hints.told(brain.armored);
-      ctx.hud.openGuide(b.kind === 'nessie' ? 'nessie' : 'boss');
+      ctx.hud.openGuide(b.kind === 'eater' ? 'boss' : b.kind);
     }
   }
   if (active && session.hints.tick(dt, inZone, brain.armored)) hint(b.lines.shy);
@@ -1015,7 +1120,9 @@ function ringHeight(ctx: Ctx, b: Boss): number {
 function groundUnder(ctx: Ctx, b: Boss): number {
   if (b.water) return SEA_LEVEL - 0.55;
   let sum = 0;
-  for (const [x, z] of [[0, 0], [4, 3], [-4, 3], [4, -3], [-4, -3]] as const) {
+  // Веріті stands on two thin feet (or rolls as a ball): only the ground right under it
+  const s = b.nightOnly ? 0.5 : 1;
+  for (const [x, z] of [[0, 0], [4 * s, 3 * s], [-4 * s, 3 * s], [4 * s, -3 * s], [-4 * s, -3 * s]] as const) {
     b.toWorld(x, 0, z, tmp);
     sum += ctx.world.groundHeight(Math.floor(tmp.x), Math.floor(tmp.z));
   }
@@ -1287,7 +1394,7 @@ function updateEating(ctx: Ctx): void {
   const touched: [number, number][] = [];
   for (; e.i < end; e.i++) {
     const [x, z] = e.cols[e.i];
-    eatColumn(ctx, e.site, x, z);
+    eatColumn(ctx, e.site, x, z, e.bare);
     touched.push([x, z]);
   }
   groundChanged(touched);
@@ -1323,6 +1430,8 @@ function exposeForChecks(ctx: Ctx): void {
         armored: b?.brain.armored ?? null,
         baits: b?.brain.baits.length ?? 0,
         mouthOpen: b?.brain.mouthOpen ?? false,
+        /** Веріті: a ball by day, standing at night. */
+        ball: b?.isBall ?? false,
         stompWarn: b?.brain.stompWarn ?? 0,
         dance: b ? +b.brain.dance.toFixed(1) : 0,
         danceRest: b ? +b.brain.danceRest.toFixed(1) : 0,
@@ -1390,6 +1499,17 @@ function exposeForChecks(ctx: Ctx): void {
       }
       return { biome: ctx.world.biomeAt(s[0], s[1]), out };
     },
+    /** Beats the giant that is up at once (to check what comes after it). */
+    beat: () => {
+      if (boss) defeat(ctx, boss);
+    },
+    /** The giant's card counts as seen, so it does not pop up and pause the game. */
+    seen: () => {
+      for (const k of Object.keys(LINES) as BossKind[]) if (!ctx.save.said.includes(guideLineOf(k))) ctx.save.said.push(guideLineOf(k));
+      session.guideAt = null;
+    },
+    /** Sets the time of day (0 dawn … 0.6 evening, 0.7–0.93 night), as `?time=` does. */
+    time: (t: number) => (ctx.clock.t = t),
     /** Pretend days went by (the return check runs every frame). */
     days: (n = 1) => (ctx.save.day += n),
     /** Where the three heroes stand. */

@@ -7,7 +7,7 @@ import { COMMENTS, freshNews, metSubjects, NEWS_LINES, newsComment, newsPool, ne
 const world = (o: Partial<NewsWorld> = {}): NewsWorld => ({
   found: [],
   said: [],
-  boss: { kind: 'eater', levels: { eater: 1, nessie: 1 }, defeatedDay: null },
+  boss: { kind: 'eater', levels: { eater: 1, nessie: 1, verity: 1 }, defeatedDay: null },
   news: freshNews(),
   ...o,
 });
@@ -34,8 +34,8 @@ describe('the monster news on the TV', () => {
     expect(LINES[COMMENTS.olia[0]].speaker).toBe('olia');
   });
 
-  it('two items for every monster card and both giants', () => {
-    for (const k of [...MONSTER_ORDER, 'eater', 'nessie']) {
+  it('two items for every monster card and every giant', () => {
+    for (const k of [...MONSTER_ORDER, 'eater', 'nessie', 'verity']) {
       expect(NEWS_LINES).toContain(`news_${k}_1`);
       expect(NEWS_LINES).toContain(`news_${k}_2`);
     }
@@ -45,8 +45,8 @@ describe('the monster news on the TV', () => {
     expect(metSubjects(world())).toEqual([]);
     expect(metSubjects(world({ found: ['m:spider', 'm:zombie', 'i:apple'] }))).toEqual(['zombie', 'spider']);
     expect(metSubjects(world({ said: ['guide_nessie'] }))).toEqual(['nessie']);
-    expect(metSubjects(world({ boss: { kind: 'eater', levels: { eater: 1, nessie: 1 }, defeatedDay: 4 } }))).toEqual(['eater']);
-    expect(metSubjects(world({ boss: { kind: 'nessie', levels: { eater: 2, nessie: 2 }, defeatedDay: null } }))).toEqual(['eater']);
+    expect(metSubjects(world({ boss: { kind: 'eater', levels: { eater: 1, nessie: 1, verity: 1 }, defeatedDay: 4 } }))).toEqual(['eater']);
+    expect(metSubjects(world({ boss: { kind: 'nessie', levels: { eater: 2, nessie: 2, verity: 1 }, defeatedDay: null } }))).toEqual(['eater']);
   });
 
   it('nobody met: the gentle items, in turn', () => {

@@ -71,14 +71,14 @@ export interface Params {
   map: boolean;
   /** Test only (?seen=<r>): chunks within r of the house, and a trail to the start spot, count as explored. */
   seen: number | null;
-  /** Test only (?boss=near|nessie): start in front of the boss, or with the lake monster up instead. */
-  boss: 'near' | 'nessie' | null;
+  /** Test only (?boss=near|nessie|verity): start in front of the boss, or with the lake monster / Веріті up instead. */
+  boss: 'near' | 'nessie' | 'verity' | null;
   /** Test only (?bossHp=<n>): the boss starts with this much health. */
   bossHp: number | null;
   /** Test only (?lanterns=<n>): this many baits already cracked its armour (3 = broken). */
   lanterns: number | null;
   /** Test only (?guide=all|<card>): the picture guide opens after the start. */
-  guide: 'all' | 'move' | 'bow' | 'bolt' | 'build' | 'heal' | 'map' | 'tales' | 'boss' | 'nessie' | null;
+  guide: 'all' | 'move' | 'bow' | 'bolt' | 'build' | 'heal' | 'map' | 'tales' | 'boss' | 'nessie' | 'verity' | null;
   /** ?savefile=1: downloads a copy of the save instead of starting the game. */
   savefile: boolean;
   /** Test only (?tale=<id>): that tale begins at once. */
@@ -128,10 +128,10 @@ export function readParams(): Params {
     pause: q.get('pause') === '1',
     map: q.get('map') === '1',
     seen: num('seen'),
-    boss: one('boss', ['near', 'nessie'] as const),
+    boss: one('boss', ['near', 'nessie', 'verity'] as const),
     bossHp: num('bossHp'),
     lanterns: num('lanterns'),
-    guide: one('guide', ['all', 'move', 'bow', 'bolt', 'build', 'heal', 'map', 'tales', 'boss', 'nessie'] as const),
+    guide: one('guide', ['all', 'move', 'bow', 'bolt', 'build', 'heal', 'map', 'tales', 'boss', 'nessie', 'verity'] as const),
     savefile: q.get('savefile') === '1',
     tale: q.get('tale'),
     cam: num('cam'),

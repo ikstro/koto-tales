@@ -22,14 +22,14 @@ export interface NewsSave {
 export const freshNews = (): NewsSave => ({ told: [], shown: 0, last: null });
 
 /** The giants (systems/bossLogic.ts `BossKind`). */
-export type Giant = 'eater' | 'nessie';
+export type Giant = 'eater' | 'nessie' | 'verity';
 export type NewsSubject = MonsterKind | Giant;
 /** The gentle items when nobody is met yet. */
 export type Fallback = 'weather' | 'house';
 
 /** Items per subject. */
 export const PER_SUBJECT = 2;
-export const GIANTS: readonly Giant[] = ['eater', 'nessie'];
+export const GIANTS: readonly Giant[] = ['eater', 'nessie', 'verity'];
 export const FALLBACK: readonly Fallback[] = ['weather', 'house'];
 
 /** What the save must tell for the news (a slice of SaveData). */
@@ -59,10 +59,10 @@ export const NEWS_LINES: LineId[] = [
 
 /** Whether a giant has been met: its card popped up on the first visit, it came back after a win, or it was beaten. */
 export function giantMet(w: Pick<NewsWorld, 'said' | 'boss'>, g: Giant): boolean {
-  if (w.said.includes(g === 'eater' ? 'guide_boss' : 'guide_nessie')) return true;
+  if (w.said.includes(g === 'eater' ? 'guide_boss' : `guide_${g}`)) return true;
   if (w.boss.kind === g && w.boss.defeatedDay !== null) return true;
-  // the land-eater's level starts at 1 when it first comes; the lake monster's at 1 unseen (content/contents.ts)
-  return g === 'eater' ? w.boss.levels.eater > 1 : w.boss.levels.nessie > 2;
+  // the land-eater's level starts at 1 when it first comes; the others' at 1 unseen (content/contents.ts)
+  return g === 'eater' ? w.boss.levels.eater > 1 : w.boss.levels[g] > 2;
 }
 
 /** The monsters (in the album's order) and giants the party has met. */

@@ -11,7 +11,7 @@ import { SPRITES, type SpriteName } from './hudSprites';
  * Captions are short and only for parents — the pictures and the voice do the explaining.
  */
 
-export type GuideCard = 'move' | 'bow' | 'jump' | 'bolt' | 'build' | 'heal' | 'map' | 'tales' | 'portal' | 'sleep' | 'power' | 'lighthouse' | 'disco' | 'defense' | 'village' | 'castle' | 'signal' | 'food' | 'station' | 'boss' | 'nessie';
+export type GuideCard = 'move' | 'bow' | 'jump' | 'bolt' | 'build' | 'heal' | 'map' | 'tales' | 'portal' | 'sleep' | 'power' | 'lighthouse' | 'disco' | 'defense' | 'village' | 'castle' | 'signal' | 'food' | 'station' | 'boss' | 'nessie' | 'verity';
 
 interface CardSpec {
   id: GuideCard;
@@ -336,6 +336,20 @@ const CARDS: CardSpec[] = [
       a.put('nessie-cracked', -40, 0, 0.82);
       step(a, 74, -14);
       a.put('nessie-open', 196, 0, 0.82, 'nessie-cracked-sh');
+    },
+  },
+  {
+    id: 'verity',
+    line: 'guide_verity',
+    caption: 'Веріті',
+    span: 2,
+    art: (a) => {
+      // 1. three lanterns by it (the ball, by day) → 2. at night it stands up, its armour cracked → 3. an arrow into the open grin
+      for (let i = 0; i < 3; i++) a.put('lamp-on', -330 + i * 62, 6 - (i % 2) * 10, 2.3);
+      step(a, -150, -14);
+      a.put('verity-cracked', -40, 0, 0.82);
+      step(a, 74, -14);
+      a.put('verity-open', 196, 0, 0.82, 'verity-cracked-sh');
     },
   },
 ];

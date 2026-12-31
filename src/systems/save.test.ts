@@ -205,7 +205,7 @@ describe('save', () => {
     expect(s.day).toBe(7);
     expect(s.boss).toEqual({
       kind: 'eater',
-      levels: { eater: 3, nessie: 1 },
+      levels: { eater: 3, nessie: 1, verity: 1 },
       site: [150, -20],
       hp: 12,
       baits: ['1,2,3', '4,5,6'],
@@ -296,6 +296,12 @@ describe('save', () => {
     const s = migrate({ ...freshSave(), day: 7, boss } as unknown as Record<string, unknown>);
     expect(s.day).toBe(7);
     expect(s.boss).toEqual(boss);
+  });
+
+  it('migrates v32 → v33: the giant that is up stays up, Веріті has not come yet', () => {
+    const boss = { kind: 'nessie', levels: { eater: 2, nessie: 3 }, site: [150, -20] as [number, number], hp: 12, baits: ['1,2,3'], defeatedDay: null, eatenAt: null, bites: 0 };
+    const s = migrate({ ...freshSave(), v: 32, boss } as unknown as Record<string, unknown>);
+    expect(s.boss).toEqual({ ...boss, levels: { eater: 2, nessie: 3, verity: 1 } });
   });
 
   it('starting over keeps only sound and difficulty', () => {

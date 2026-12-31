@@ -445,6 +445,27 @@ function nessiePose(open) {
   }
   return g;
 }
+/** «Веріті» as the game shows it at night, small: standing tall on a patch of night grass with its
+ *  armour cracked (`open` false) or the grin open with an arrow flying in. */
+function verityPose(open) {
+  const m = models.character({ kind: 'parts', id: 'verity' }); m.update(0, 0);
+  const root = m.root;
+  for (const i of [1, 2, 3]) { const c = root.getObjectByName('crack' + i); if (c) c.visible = true; }
+  if (open) {
+    const jaw = root.getObjectByName('jaw'); if (jaw) jaw.rotation.x = 0.55;
+    const ember = root.getObjectByName('ember'); if (ember) ember.visible = true;
+    const eyes = root.getObjectByName('bossEyes'); if (eyes) eyes.scale.setScalar(1.25);
+  }
+  const g = new THREE.Group();
+  root.scale.setScalar(0.27); root.rotation.y = 0.45; g.add(root);
+  const grass = new THREE.Mesh(new RoundedBoxGeometry(3.4, 0.14, 2.4, 3, 0.06), M('#3f6b3a')); grass.position.y = -0.07; g.add(grass);
+  if (open) {
+    g.updateMatrixWorld(true);
+    const node = root.getObjectByName('bossMouth');
+    g.add(flyingArrow(node.getWorldPosition(new THREE.Vector3())));
+  }
+  return g;
+}
 /** A bait fish for the boss bar's slots: the kit's own fish, small; `on` false: greyed like an empty slot. */
 function fishPiece(on) {
   const b = createBuilding(skin, 'fish');
@@ -811,6 +832,33 @@ const printNessie = (x, s) => {
   }
   x.restore();
 };
+/**
+ * «Веріті»'s face, printed on a night-blue tile: the round yellow head tilted a little,
+ * two black eyes with pale glints and the wide toothy grin.
+ */
+const NIGHT = '#27335e';
+const printVerity = (x, s) => {
+  const k = s / 512; x.save(); x.scale(k, k); x.lineJoin = 'round';
+  x.translate(256, 256); x.rotate(-0.16); x.translate(-256, -256);
+  // the head
+  x.fillStyle = '#f2c230'; x.strokeStyle = '#1d1712'; x.lineWidth = 14;
+  x.beginPath(); x.roundRect(96, 70, 320, 330, 150); x.fill(); x.stroke();
+  x.fillStyle = '#ffd85a'; x.beginPath(); x.ellipse(200, 140, 60, 30, -0.5, 0, Math.PI * 2); x.fill();
+  // eyes
+  for (const cx of [190, 322]) {
+    x.fillStyle = '#1d1712'; x.beginPath(); x.ellipse(cx, 200, 34, 44, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#fff6c8'; x.beginPath(); x.ellipse(cx - 10, 186, 9, 9, 0, 0, Math.PI * 2); x.fill();
+  }
+  // the grin: a wide band of teeth, the corners turned up
+  x.fillStyle = '#1d1712';
+  x.beginPath(); x.moveTo(118, 262); x.quadraticCurveTo(256, 400, 394, 262); x.quadraticCurveTo(256, 330, 118, 262); x.closePath(); x.fill();
+  x.fillStyle = '#fffaf0';
+  x.beginPath(); x.moveTo(136, 276); x.quadraticCurveTo(256, 372, 376, 276); x.quadraticCurveTo(256, 322, 136, 276); x.closePath(); x.fill();
+  x.strokeStyle = '#1d1712'; x.lineWidth = 6;
+  for (let i = 1; i < 9; i++) { const tx = 136 + i * 26.6; x.beginPath(); x.moveTo(tx, 270); x.lineTo(tx, 350); x.stroke(); }
+  x.beginPath(); x.moveTo(140, 290); x.quadraticCurveTo(256, 360, 372, 290); x.stroke();
+  x.restore();
+};
 /** One boss "health" stone: a chunky slate block with a stud, standing on the bar plate. */
 function bossStone() {
   const g = new THREE.Group(); const m = M('#646a73');
@@ -951,6 +999,9 @@ shoot('lamp-off', lampPiece(false), 60, 100, { oy: 0.6, shadow: 'lamp-sh', dpr: 
 // the lake monster's own map mark, face and bait slots
 shoot('nessie', roundTile(0.8, LAKE, printNessie, 0.4), 96, 96, { dpr: LO });
 shoot('nessie-face', roundTile(1, LAKE, printNessie), 110, 110, { shadow: 'tile-sh', dpr: LO });
+// Веріті's own map mark and face (its bait slots are the lanterns)
+shoot('verity', roundTile(0.8, NIGHT, printVerity, 0.4), 96, 96, { dpr: LO });
+shoot('verity-face', roundTile(1, NIGHT, printVerity), 110, 110, { shadow: 'tile-sh', dpr: LO });
 shoot('bait-fish-on', fishPiece(true), 60, 100, { oy: 0.6, dpr: LO });
 shoot('bait-fish-off', fishPiece(false), 60, 100, { oy: 0.6, dpr: LO });
 shoot('map-arrow', arrowPiece(), 48, 48, { shadow: null, top: true, dpr: LO });
@@ -964,6 +1015,8 @@ shoot('boss-cracked', bossPose(false), 220, 210, { oy: 0.75, dpr: LO });
 shoot('boss-open', bossPose(true), 220, 210, { oy: 0.75, shadow: 'boss-cracked-sh', dpr: LO });
 shoot('nessie-cracked', nessiePose(false), 220, 210, { oy: 0.75, dpr: LO });
 shoot('nessie-open', nessiePose(true), 220, 210, { oy: 0.75, shadow: 'nessie-cracked-sh', dpr: LO });
+shoot('verity-cracked', verityPose(false), 220, 210, { oy: 0.75, dpr: LO });
+shoot('verity-open', verityPose(true), 220, 210, { oy: 0.75, shadow: 'verity-cracked-sh', dpr: LO });
 {
   const w = 180, h = 170;
   const sp = shoot('card9', cardTile(), w, h, { shadow: null, dpr: LO });

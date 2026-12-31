@@ -633,7 +633,7 @@ describe('town: through the real save chain', () => {
     delete old.city;
     const s = migrate(clone(old));
     expect(s.v).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(32);
+    expect(SAVE_VERSION).toBe(33);
     expect(s.city).toEqual(freshCity());
     expect(s.city.towns).toEqual([]);
   });

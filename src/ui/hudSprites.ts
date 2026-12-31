@@ -418,6 +418,12 @@ export const SPRITES = {
   'b-city_bench-sh': {w: 200,h: 200,oy: 1,x: 36,y: 110,cw: 164,ch: 90},
   'b-city_flag': {w: 200,h: 200,oy: 1,x: 68,y: 53,cw: 64,ch: 106},
   'b-city_flag-sh': {w: 200,h: 200,oy: 1,x: 68,y: 118,cw: 132,ch: 82},
+  'verity': {w: 96,h: 96,oy: 0,x: 16,y: 14,cw: 64,ch: 60},
+  'verity-sh': {w: 96,h: 96,oy: 0,x: 18,y: 20,cw: 78,ch: 66},
+  'verity-face': {w: 110,h: 110,oy: 0,x: 14,y: 14,cw: 82,ch: 74},
+  'verity-cracked': {w: 220,h: 210,oy: 0.75,x: 42,y: 76,cw: 136,ch: 102},
+  'verity-cracked-sh': {w: 220,h: 210,oy: 0.75,x: 100,y: 126,cw: 118,ch: 70},
+  'verity-open': {w: 220,h: 210,oy: 0.75,x: 42,y: 76,cw: 156,ch: 102},
 } satisfies Record<string, SpriteMeta>;
 
 export type SpriteName = keyof typeof SPRITES;

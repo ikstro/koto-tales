@@ -149,12 +149,12 @@ export interface BossSave {
   bites?: number;
 }
 
-export const freshBoss = (): BossSave => ({ kind: 'eater', levels: { eater: 1, nessie: 1 }, site: null, hp: null, baits: [], defeatedDay: null, eatenAt: null, bites: 0 });
+export const freshBoss = (): BossSave => ({ kind: 'eater', levels: { eater: 1, nessie: 1, verity: 1 }, site: null, hp: null, baits: [], defeatedDay: null, eatenAt: null, bites: 0 });
 
 export const freshKit = (): SaveData['kit'] => Object.fromEntries(KIT_ORDER.flatMap((id) => (BUILDINGS[id].count === null ? [] : [[id, BUILDINGS[id].count]])));
 export const freshProgress = (): ProgressSave => ({ level: 0, kind: 'monsters', start: null, got: [] });
 
-export const SAVE_VERSION = 32;
+export const SAVE_VERSION = 33;
 export const WORLD_SEED = 20261128;
 const KEY = 'koto-tales-save';
 const SPARE = 'koto-tales-save-spare';
@@ -310,6 +310,11 @@ const MIGRATIONS: Record<number, (d: Raw) => Raw> = {
   30: (d) => ({ ...upgradeCity30(d), v: 31 }),
   // v32: the town grows (wishes, levels, deeds, work): content/city.ts upgradeCity31.
   31: (d) => ({ ...upgradeCity31(d), v: 32 }),
+  // v33: the third giant, Веріті (a ball by day, a giant by night). The one that is up stays up; it has not come yet.
+  32: (d) => {
+    const b = (d.boss as Raw) ?? {};
+    return { ...d, v: 33, boss: { ...b, levels: { ...((b.levels as object) ?? {}), verity: 1 } } };
+  },
 };
 
 export function migrate(raw: Raw): SaveData {

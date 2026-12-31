@@ -73,6 +73,7 @@ function pictureOf(ctx: Ctx, id: LineId, host: Host | null): { src: string; size
   const s = newsSubject(id);
   if (s === 'eater') return { src: `${BASE}hud/boss-face.png`, size: 0.86 };
   if (s === 'nessie') return { src: `${BASE}hud/nessie-face.png`, size: 0.86 };
+  if (s === 'verity') return { src: `${BASE}hud/verity-face.png`, size: 0.86 };
   if (s === 'weather') return { src: `${BASE}hud/ask-weather.png`, size: 0.86 };
   if (s === 'house') return { src: `${BASE}hud/${HOSTS[host ?? 'yulia'].mark}.png`, size: 0.86 };
   return { src: ctx.portraits.monsters[s as MonsterKind] ?? ctx.portraits.monsters.zombie, size: 1.12 };
@@ -266,9 +267,9 @@ export function initTvNews(ctx: Ctx): void {
       return out;
     },
     /** Marks a monster as met (as the album does), or a giant (as its first card does). */
-    meet(kind: MonsterKind | 'eater' | 'nessie') {
-      if (kind === 'eater' || kind === 'nessie') {
-        const said = kind === 'eater' ? 'guide_boss' : 'guide_nessie';
+    meet(kind: MonsterKind | 'eater' | 'nessie' | 'verity') {
+      if (kind === 'eater' || kind === 'nessie' || kind === 'verity') {
+        const said = kind === 'eater' ? 'guide_boss' : kind === 'nessie' ? 'guide_nessie' : 'guide_verity';
         if (!ctx.save.said.includes(said)) ctx.save.said.push(said);
       } else if (MONSTERS[kind] && !ctx.save.found.includes(`m:${kind}`)) ctx.save.found.push(`m:${kind}`);
     },
