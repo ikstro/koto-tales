@@ -3,10 +3,11 @@
  * the mouth opens, when it stomps, when it comes back, where it lives. The
  * scene side (systems/boss.ts) moves the model and asks this brain what to do.
  *
- * Two giants share these rules and take turns (a chance pick after every
- * defeat): «Пожирач земель», the stone Land Eater of a dry wasteland, and
- * «Шелохмаське чудовисько», the lake monster. Only the bait differs — lanterns
- * crack the Eater's stone, fish lure the lake monster out of its water.
+ * Three giants share these rules and take turns (`nextBossKind`): «Пожирач
+ * земель», the stone Land Eater of a dry wasteland, «Шелохмаське чудовисько»,
+ * the lake monster, and «Веріті», a yellow ball by day that stands up into a
+ * tall grinning giant at night. Only the bait differs — lanterns crack the
+ * Eater's stone and Веріті's dark, fish lure the lake monster out of its water.
  *
  * The fight, as a child plays it:
  *   1. armour  — arrows and bolts bounce off («дзинь»), no damage;
@@ -18,7 +19,7 @@
 import { hash2, mulberry32 } from '../world/rng';
 
 /** The two bosses: who they are is a profile; how they fight is one brain. */
-export type BossKind = 'eater' | 'nessie';
+export type BossKind = 'eater' | 'nessie' | 'verity';
 
 export interface BossProfile {
   /** The model file (assets/parts/<model>.ts). */
@@ -27,8 +28,10 @@ export interface BossProfile {
   bait: 'lantern' | 'fish';
   /** Its lair: dry land it eats into a wasteland, or a lake it floats in. */
   water: boolean;
-  /** It takes bites out of the lair's ground (only the Eater does). */
+  /** It eats its lair bare and takes bites out of the ground (only the Eater does). */
   bitesGround: boolean;
+  /** A giant only by night: by day it is a harmless ball that rolls about its lair (Веріті). */
+  nightOnly?: boolean;
   /** The bricks it crumbles into when defeated. */
   crumble: string[];
   /** The map mark icon and the boss-bar face sprite (ui/hudSprites.ts). */
@@ -55,10 +58,31 @@ export const BOSS_KINDS: Record<BossKind, BossProfile> = {
     icon: 'nessie',
     face: 'nessie-face',
   },
+  verity: {
+    model: 'verity',
+    bait: 'lantern',
+    water: false,
+    bitesGround: false,
+    nightOnly: true,
+    crumble: ['#f2c230', '#d9a11c', '#ffd85a', '#fff1c9', '#f2c230'],
+    icon: 'verity',
+    face: 'verity-face',
+  },
 };
 
-/** Which giant comes back after a defeat: either one, by chance. */
-export const nextBossKind = (rand: () => number = Math.random): BossKind => (rand() < 0.5 ? 'eater' : 'nessie');
+/**
+ * Which giant comes back after a defeat (Льоша's call, 2026-12-31): Веріті every other time,
+ * after each of the other two; after Веріті, whichever of the Eater and the lake monster has
+ * come fewer times (the Eater on a tie: it came first). Eater → Веріті → lake → Веріті → Eater…
+ * Their levels count their visits: the Eater starts at 1 having come, the others at 1 unseen.
+ */
+export function nextBossKind(prev: BossKind, levels: Record<BossKind, number>): BossKind {
+  if (prev !== 'verity') return 'verity';
+  return levels.nessie - 1 < levels.eater ? 'nessie' : 'eater';
+}
+
+/** Night enough for a night-only giant to stand up (as for the night monsters, systems/monsters.ts). */
+export const isNightFor = (daylight: number): boolean => daylight < 0.35;
 
 export const BOSS = {
   /** The wasteland around the lair, in blocks. */

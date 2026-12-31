@@ -312,7 +312,7 @@ export interface BossBar {
   hp: number;
   armored: boolean;
   baits: number;
-  kind: 'eater' | 'nessie';
+  kind: 'eater' | 'nessie' | 'verity';
 }
 
 /** A building in the kit plate: its piece and how many are left (null: never runs out). */
@@ -1979,7 +1979,7 @@ export class Hud {
     // whichever giant it is: its own face, and fish slots instead of lanterns
     if (b.kind !== this.bossKind) {
       this.bossKind = b.kind;
-      setSprite(this.bossFace.img, b.kind === 'nessie' ? 'nessie-face' : 'boss-face');
+      setSprite(this.bossFace.img, b.kind === 'nessie' ? 'nessie-face' : b.kind === 'verity' ? 'verity-face' : 'boss-face');
       const bait = b.kind === 'nessie' ? 'bait-fish-on' : 'lamp-on';
       const baitOff = b.kind === 'nessie' ? 'bait-fish-off' : 'lamp-off';
       this.bossLamps.forEach((l) => {

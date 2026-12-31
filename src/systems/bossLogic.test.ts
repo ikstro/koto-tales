@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { BOSS, BOSS_KINDS, BossBrain, biteSpot, bossMaxHp, bossScale, lakeSpots, nextBossKind, pickLake, pickSite, shouldReturn, trapped, type BossEvent, type GroundAt } from './bossLogic';
+import { BOSS, BOSS_KINDS, BossBrain, biteSpot, bossMaxHp, bossScale, isNightFor, lakeSpots, nextBossKind, pickLake, pickSite, shouldReturn, trapped, type BossEvent, type BossKind, type GroundAt } from './bossLogic';
 
 /** Equal within one simulation step. */
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(0.051);
@@ -100,26 +100,35 @@ describe('boss fight', () => {
     expect(shouldReturn(9, 2)).toBe(true);
   });
 
-  it('two giants: whole profiles, and either one may come back after a defeat', () => {
-    expect(Object.keys(BOSS_KINDS).sort()).toEqual(['eater', 'nessie']);
+  it('three giants: whole profiles; Веріті comes every other time, after each of the other two', () => {
+    expect(Object.keys(BOSS_KINDS).sort()).toEqual(['eater', 'nessie', 'verity']);
     for (const [kind, p] of Object.entries(BOSS_KINDS)) {
       expect(p.model, kind).toBeTruthy();
-      expect([p.model], kind).toEqual(['landEater', 'nessie'].includes(p.model) ? [p.model] : []);
       expect([p.bait], kind).toContain(p.bait);
       expect(p.crumble.length, kind).toBeGreaterThanOrEqual(3);
       expect(!!p.water, kind).toBe(kind === 'nessie');
       expect(!!p.bitesGround, kind).toBe(kind === 'eater');
+      expect(!!p.nightOnly, kind).toBe(kind === 'verity');
       expect(p.icon, kind).toBeTruthy();
       expect(p.face, kind).toBeTruthy();
     }
-    // a long enough coin run brings both giants up
-    const seen = new Set<string>();
-    let r = 123456789;
-    for (let i = 0; i < 60; i++) {
-      r = (r * 1664525 + 1013904223) % 4294967296;
-      seen.add(nextBossKind(() => r / 4294967296));
+    // a new game: the Eater is up; each giant's level goes up when it comes back
+    const levels = { eater: 1, nessie: 1, verity: 1 };
+    let kind: BossKind = 'eater';
+    const order: BossKind[] = [kind];
+    for (let i = 0; i < 8; i++) {
+      kind = nextBossKind(kind, levels);
+      levels[kind] += 1;
+      order.push(kind);
     }
-    expect(seen).toEqual(new Set(['eater', 'nessie']));
+    expect(order).toEqual(['eater', 'verity', 'nessie', 'verity', 'eater', 'verity', 'nessie', 'verity', 'eater']);
+  });
+
+  it('Веріті stands up only at night', () => {
+    expect(isNightFor(1)).toBe(false);
+    expect(isNightFor(0.5)).toBe(false);
+    expect(isNightFor(0.2)).toBe(true);
+    expect(isNightFor(0)).toBe(true);
   });
 
   it('the lair is the same for the same world and level, 140вЂ“180 blocks from home, a new place each level', () => {

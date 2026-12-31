@@ -518,11 +518,11 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
 
   // ─── lighthouses and the giant that is up ───
   const bossBeaten = taskCount(save, 'boss');
-  // Both giants are always listed: the one up now, the other as what may come after a win.
-  const giant = (kind: BossKind, g: { sprite: string; title: string; about: string; line: LineId; other: string; first: string }): Row => {
+  // Every giant is always listed: the one up now, the others with when they come (they take turns).
+  const giant = (kind: BossKind, g: { sprite: string; title: string; about: string; line: LineId; when: string; first: string }): Row => {
     const b = save.boss;
-    // a giant's level goes up each time it comes; the land-eater comes first at 1, the lake monster's starts at 1 unseen
-    const came = kind === 'eater' ? b.levels.eater : b.levels.nessie - 1;
+    // a giant's level goes up each time it comes; the land-eater comes first at 1, the others start at 1 unseen
+    const came = kind === 'eater' ? b.levels.eater : b.levels[kind] - 1;
     const up = b.kind === kind && b.defeatedDay === null && came > 0;
     const beaten = Math.max(0, came - (up ? 1 : 0));
     const won = beaten ? `Переможено: ${beaten}. ` : '';
@@ -530,7 +530,7 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
       ? `${won}${places.boss ? `Де: ${wayFrom(places.home, places.boss[0], places.boss[1])}` : g.first}`
       : b.defeatedDay !== null
         ? `${won}Скоро хтось повернеться`
-        : `${won}Як: може прийти замість ${g.other}, коли того переможуть`;
+        : `${won}Як: ${g.when}`;
     return { key: `boss-${kind}`, pic: { sprite: g.sprite }, title: g.title, about: g.about, state: up ? 'now' : beaten ? 'have' : 'later', status, line: g.line };
   };
   const world: Row[] = [
@@ -548,7 +548,7 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
       title: 'Пожирач земель',
       about: 'Великий кам’яний монстр у своїй пустці. Постав біля нього три ліхтарі — броня трісне, тоді стріляй у відкриту пащу. Через 3 дні повертається сильнішим.',
       line: 'guide_boss',
-      other: 'Шелохмаського чудовиська',
+      when: 'приходить після Веріті',
       first: 'З’явиться далеко від дому',
     }),
     giant('nessie', {
@@ -556,8 +556,16 @@ export function contentsOf(save: SaveData, places: Places): Section[] {
       title: 'Шелохмаське чудовисько',
       about: 'Озерний монстр у далекому озері. Поклади на берег три рибки — воно випливе, тоді стріляй у відкриту пащу. Повертається через 3 дні.',
       line: 'guide_nessie',
-      other: 'Пожирача',
+      when: 'приходить після Веріті',
       first: 'Чекає у далекому озері',
+    }),
+    giant('verity', {
+      sprite: 'verity-face',
+      title: 'Веріті',
+      about: 'Вдень — жовта кулька на своїй галявині, а вночі виростає у високого усміхненого велетня. Постав біля нього три ліхтарі, а вночі стріляй у відкриту усмішку. Приходить через раз, після кожного з двох інших велетнів.',
+      line: 'guide_verity',
+      when: 'приходить після Пожирача або Шелохмаського чудовиська',
+      first: 'З’явиться далеко від дому, на своїй галявині',
     }),
   ];
 

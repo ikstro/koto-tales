@@ -78,7 +78,7 @@ export function taskCount(s: TaskCounters, kind: TaskKind): number {
       return s.stats.slept;
     case 'boss':
       // every defeat counts, whichever giant it was: each comes back a level higher
-      return s.boss.levels.eater - 1 + s.boss.levels.nessie - 1 + (s.boss.defeatedDay !== null ? 1 : 0);
+      return s.boss.levels.eater - 1 + s.boss.levels.nessie - 1 + s.boss.levels.verity - 1 + (s.boss.defeatedDay !== null ? 1 : 0);
     case 'lighthouse':
       return s.lit.length;
     case 'dance':
